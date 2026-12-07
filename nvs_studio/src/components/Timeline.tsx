@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, EyeOff, Lock, Magnet, Scissors, Trash2, Unlock, Volume2, VolumeX } from 'lucide-react';
 import { snapTime, useStudio, type Clip, type Kind } from '../store';
+import { useKaraoke } from '../karaokeStore';
+import { lEnd } from '../karaoke';
+import { linesToTimelineClips } from '../project';
 import { fmt } from './Preview';
 
 const ROW = 44, HEAD = 132;
@@ -14,13 +17,48 @@ function Wave({ c }: { c: Clip }) {
 }
 
 export default function Timeline() {
-  const s = useStudio(); const rows = useRef<HTMLDivElement>(null); const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const s = useStudio(); const kl = useKaraoke(); const rows = useRef<HTMLDivElement>(null); const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   useEffect(() => { const close = () => setMenu(null); window.addEventListener('pointerdown', close); return () => window.removeEventListener('pointerdown', close); }, []);
-  const total = Math.max(30, ...s.clips.map((c) => c.start + c.dur + 5)), width = total * s.zoom, step = s.zoom >= 100 ? 1 : s.zoom >= 40 ? 2 : s.zoom >= 20 ? 5 : 10;
+  const canonicalLyricClips = useMemo(() => linesToTimelineClips(kl.lines, kl.offset, kl.style.y), [kl.lines, kl.offset, kl.style.y]);
+  const lyricEnd = kl.lines.length ? lEnd(kl.lines[kl.lines.length - 1]) + kl.offset + 5 : 0;
+  const total = Math.max(30, lyricEnd, ...s.clips.map((c) => c.start + c.dur + 5)), width = total * s.zoom, step = s.zoom >= 100 ? 1 : s.zoom >= 40 ? 2 : s.zoom >= 20 ? 5 : 10;
   const ticks: number[] = []; for (let i = 0; i <= total; i += step) ticks.push(i);
   const seek = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), z = s.zoom, go = (x: number) => useStudio.getState().set({ playing: false, playhead: Math.max(0, (x - r.left) / z) }); go(e.clientX);
     const mv = (ev: PointerEvent) => go(ev.clientX), up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  };
+  const downCanonicalLyric = (e: React.PointerEvent, lineId: string) => {
+    e.stopPropagation();
+    const st = useStudio.getState();
+    const kk = useKaraoke.getState();
+    kk.set({ sel: lineId, selEdge: undefined });
+    st.set({ sel: undefined });
+    if (st.tracks.find((t) => t.id === 'LYR')?.lock) return;
+    let lastX = e.clientX;
+    let committed = false;
+    const mv = (ev: PointerEvent) => {
+      const dx = ev.clientX - lastX;
+      const dt = dx / useStudio.getState().zoom;
+      if (Math.abs(dt) < 0.005) return;
+      if (!committed) { useKaraoke.getState().commit(); committed = true; }
+      lastX = ev.clientX;
+      // Direct non-committing shift so one drag = one undo step.
+      const cur = useKaraoke.getState();
+      const idx = cur.lines.findIndex((x) => x.id === lineId);
+      if (idx < 0) return;
+      const l = cur.lines[idx];
+      const prevEnd = idx > 0 ? lEnd(cur.lines[idx - 1]) : 0;
+      const nextStart = idx < cur.lines.length - 1 ? cur.lines[idx + 1].words[0].start : Infinity;
+      const lo = prevEnd - l.words[0].start, hi = nextStart - lEnd(l);
+      if (hi < lo) return;
+      const d = Math.min(hi, Math.max(lo, dt));
+      useKaraoke.setState({
+        lines: cur.lines.map((x, j) => (j === idx ? { ...x, words: x.words.map((w) => ({ ...w, start: Math.round((w.start + d) * 1000) / 1000, end: Math.round((w.end + d) * 1000) / 1000 })) } : x)),
+        dirty: true,
+      });
+    };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
   };
   const down = (e: React.PointerEvent, c: Clip, mode: 'move' | 'r') => {
@@ -69,12 +107,20 @@ export default function Timeline() {
                 <button title="Ẩn track" onClick={() => s.toggle(t.id, 'hide')} className={t.hide ? 'text-mag' : 'text-mute'}>{t.hide ? <EyeOff size={13} /> : <Eye size={13} />}</button>
               </div>
               <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, t.id)} className={`relative border-b border-line shrink-0 ${t.hide ? 'opacity-40' : ''}`} style={{ width }}>
-                {s.clips.filter((c) => c.track === t.id).map((c) => (
-                  <div key={c.id} onPointerDown={(e) => down(e, c, 'move')} onContextMenu={(e) => { e.preventDefault(); useStudio.getState().set({ sel: c.id }); setMenu({ x: e.clientX, y: e.clientY, id: c.id }); }}
-                    className={`absolute top-1 bottom-1 rounded-md overflow-hidden border text-[11px] px-1 leading-[34px] truncate ${t.lock ? 'cursor-not-allowed' : 'cursor-grab'} ${s.sel === c.id ? 'border-white' : 'border-black/30'}`}
-                    style={{ left: c.start * s.zoom, width: Math.max(4, c.dur * s.zoom), background: COLORS[c.kind] }}>
-                    <Wave c={c} /><span className="relative">{c.label}</span>
-                    <div onPointerDown={(e) => down(e, c, 'r')} className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize bg-white/30" title="Kéo để đổi độ dài" /></div>))}
+                {t.id === 'LYR' && canonicalLyricClips.length > 0
+                  ? canonicalLyricClips.map((c) => (
+                    <div key={c.id} onPointerDown={(e) => downCanonicalLyric(e, c.id)}
+                      onDoubleClick={() => s.set({ bottomTab: 'karaoke', tlH: Math.max(s.tlH, 400) })}
+                      title="Lời chuẩn từ Karaoke Editor (kéo để dịch câu, nhấp đúp để chỉnh từng từ)"
+                      className={`absolute top-1 bottom-1 rounded-md overflow-hidden border text-[11px] px-1 leading-[34px] truncate ${t.lock ? 'cursor-not-allowed' : 'cursor-grab'} ${kl.sel === c.id ? 'border-cy' : 'border-black/30'}`}
+                      style={{ left: c.start * s.zoom, width: Math.max(4, c.dur * s.zoom), background: COLORS.lyrics }}>
+                      <span className="relative">{c.label}</span></div>))
+                  : s.clips.filter((c) => c.track === t.id).map((c) => (
+                    <div key={c.id} onPointerDown={(e) => down(e, c, 'move')} onContextMenu={(e) => { e.preventDefault(); useStudio.getState().set({ sel: c.id }); setMenu({ x: e.clientX, y: e.clientY, id: c.id }); }}
+                      className={`absolute top-1 bottom-1 rounded-md overflow-hidden border text-[11px] px-1 leading-[34px] truncate ${t.lock ? 'cursor-not-allowed' : 'cursor-grab'} ${s.sel === c.id ? 'border-white' : 'border-black/30'}`}
+                      style={{ left: c.start * s.zoom, width: Math.max(4, c.dur * s.zoom), background: COLORS[c.kind] }}>
+                      <Wave c={c} /><span className="relative">{c.label}</span>
+                      <div onPointerDown={(e) => down(e, c, 'r')} className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize bg-white/30" title="Kéo để đổi độ dài" /></div>))}
               </div>
             </div>))}</div>
           <div className="absolute top-0 bottom-0 w-px bg-mag pointer-events-none z-40" style={{ left: HEAD + s.playhead * s.zoom }} />

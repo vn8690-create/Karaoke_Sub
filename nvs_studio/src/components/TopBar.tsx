@@ -1,17 +1,29 @@
 import { useRef, useState } from 'react';
 import { Cpu, Download, FilePlus, FolderOpen, Redo2, Save, Settings, Undo2, Wand2 } from 'lucide-react';
-import { useStudio, type Clip, type Track } from '../store';
+import { useStudio } from '../store';
 import { t } from '../i18n';
 import { useKaraoke } from '../karaokeStore';
+import { deserializeProject, serializeProject } from '../project';
 
 function gpuName() {
   try { const g = document.createElement('canvas').getContext('webgl'); const e = g?.getExtension('WEBGL_debug_renderer_info'); return e && g ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : 'không rõ'; } catch { return 'không rõ'; }
 }
 export function saveProject() {
   const s = useStudio.getState();
-  const data = { version: 1, tracks: s.tracks, clips: s.clips.map(({ src: _s, peaks: _p, ...rest }) => rest) };
+  const k = useKaraoke.getState();
+  const data = serializeProject(s, {
+    lines: k.lines,
+    source: k.source,
+    offset: k.offset,
+    style: k.style,
+    projectId: k.projectId,
+    duration: k.duration,
+    title: k.title,
+    referenceDraft: k.referenceDraft,
+    countdown: k.countdown,
+  });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })); a.download = 'du-an.nvs.json'; a.click();
-  s.notify('Đã lưu cấu trúc dự án (file media cần nhập lại khi mở).');
+  s.notify('Đã lưu dự án .nvs.json (gồm timeline và toàn bộ lời Karaoke).');
 }
 export default function TopBar() {
   const s = useStudio(); const open = useRef<HTMLInputElement>(null); const [gpu] = useState(gpuName);
@@ -19,10 +31,16 @@ export default function TopBar() {
   const nope = (what: string) => s.notify(`${what}: ${t('unsupported')}`);
   const onOpen = async (f?: File) => {
     if (!f) return;
-    try { const d = JSON.parse(await f.text()) as { tracks: Track[]; clips: Clip[] };
-      if (!Array.isArray(d.tracks) || !Array.isArray(d.clips)) throw new Error('sai định dạng');
-      s.set({ tracks: d.tracks, clips: d.clips, past: [], future: [], playhead: 0, playing: false, sel: undefined }); s.notify('Đã mở dự án. Hãy nhập lại file media rồi kéo vào timeline.');
-    } catch { s.notify('Không mở được file dự án này.'); }
+    try {
+      const hydrated = deserializeProject(await f.text());
+      s.set({ tracks: hydrated.tracks, clips: hydrated.clips, past: [], future: [], playhead: 0, playing: false, sel: undefined });
+      useKaraoke.getState().hydrate(hydrated.karaoke);
+      s.notify(
+        hydrated.migratedLegacyLyrics
+          ? `Đã mở dự án v1 cũ và chuyển ${hydrated.karaoke.lines.length} câu lời sang Karaoke Editor.`
+          : 'Đã mở dự án .nvs.json (giữ nguyên lời Karaoke và timeline).',
+      );
+    } catch (e) { s.notify((e as Error).message || 'Không mở được file dự án này.'); }
   };
   return (
     <header className="flex items-center gap-2 px-3 h-12 bg-pane border-b border-line">

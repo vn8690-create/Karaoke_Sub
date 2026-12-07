@@ -3,14 +3,18 @@ import { Grid3x3, Maximize, Pause, Play, SkipBack, StepBack, StepForward, Square
 import { useStudio, type Clip } from '../store';
 import { syncAudio } from '../media';
 import { useKaraoke } from '../karaokeStore';
-import { lineAt } from '../karaoke';
+import { lEnd, lineAt } from '../karaoke';
 import { drawKaraoke } from './karaokeDraw';
 
 const SIZES: Record<string, [number, number]> = { '16:9': [960, 540], '9:16': [304, 540], '1:1': [540, 540], '4:3': [720, 540] };
 const cache = new Map<string, HTMLImageElement>();
 const getImg = (src: string, redraw: () => void) => { let i = cache.get(src); if (!i) { i = new Image(); i.onload = redraw; i.src = src; cache.set(src, i); } return i.complete && i.naturalWidth ? i : null; };
 export const fmt = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}.${String(Math.floor((t % 1) * 100)).padStart(2, '0')}`;
-const end = () => Math.max(0, ...useStudio.getState().clips.map((c) => c.start + c.dur));
+const end = () => {
+  const k = useKaraoke.getState();
+  const kEnd = k.lines.length ? lEnd(k.lines[k.lines.length - 1]) + k.offset : 0;
+  return Math.max(0, kEnd, ...useStudio.getState().clips.map((c) => c.start + c.dur));
+};
 
 export default function Preview() {
   const s = useStudio(); const kl = useKaraoke(); const ref = useRef<HTMLCanvasElement>(null); const wrap = useRef<HTMLDivElement>(null); const [avail, setAvail] = useState({ w: 600, h: 300 }); const [tick, setTick] = useState(0); const [w, h] = SIZES[s.aspect] ?? SIZES['16:9'];
@@ -23,7 +27,8 @@ export default function Preview() {
       if (im) { const r = Math.max(w / im.width, h / im.height) * c.scale; ctx.globalAlpha = c.opacity; ctx.drawImage(im, w * c.x - im.width * r / 2, h * c.y - im.height * r / 2, im.width * r, im.height * r); ctx.globalAlpha = 1; }
       else { ctx.fillStyle = '#9aa0c8'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Video: xem trước khung hình chưa hỗ trợ ở bản này', w / 2, h / 2); }
     }
-    if (kl.lines.length) drawKaraoke(ctx, kl.lines, lineAt(kl.lines, s.playhead - kl.offset), s.playhead - kl.offset, w, h, kl.style);
+    const lyrHidden = !!s.tracks.find((t) => t.id === 'LYR')?.hide;
+    if (!lyrHidden && kl.lines.length) drawKaraoke(ctx, kl.lines, lineAt(kl.lines, s.playhead - kl.offset), s.playhead - kl.offset, w, h, kl.style);
     const L = kl.lines.length ? undefined : s.clips.find((c) => c.kind === 'lyrics' && c.text && live(c));
     if (L?.text) {
       const p = (s.playhead - L.start) / L.dur, fs = h * .07 * L.scale; ctx.font = `700 ${fs}px "Segoe UI","Yu Gothic UI",sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';

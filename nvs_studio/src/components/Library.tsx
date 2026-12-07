@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Film, Image as ImageIcon, Music2, Plus, Upload } from 'lucide-react';
 import { defaultTrack, useStudio, type Media } from '../store';
+import { useKaraoke } from '../karaokeStore';
 import { importFiles } from '../media';
 import { t } from '../i18n';
 
@@ -29,8 +30,14 @@ export default function Library() {
         </div></div>)}
       {tab === 'text' && (<div className="p-2 flex flex-col gap-2">
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Nhập một dòng lời (Việt / 日本語)" className="bg-ink border border-line rounded-lg px-2 py-1.5" />
-        <button className="btn pri justify-center" disabled={!text.trim()} onClick={() => { s.addClip({ track: 'LYR', start: s.playhead, dur: 3.5, off: 0, label: text, kind: 'lyrics', text, x: .5, y: .82, scale: 1, opacity: 1 }); setText(''); }}>Thêm lời vào timeline</button>
-        <p className="text-mute">Lời nhập tay chạy thật trong preview: chữ tô màu theo tiến độ. Tự căn từng từ cần AI backend.</p></div>)}
+        <button className="btn pri justify-center" disabled={!text.trim()} onClick={() => {
+          const k = useKaraoke.getState();
+          const res = k.insertAt(Math.max(0, s.playhead - k.offset), text.trim(), 3.5);
+          if (!res.ok) { s.notify(res.error || 'Không thể thêm câu hát.'); return; }
+          setText('');
+          s.notify('Đã thêm câu vào kho lời chuẩn (Karaoke Editor & Timeline).');
+        }}>Thêm lời tại playhead</button>
+        <p className="text-mute">Lời nhập tay được lưu chung trong Karaoke Editor (một nguồn dữ liệu duy nhất) và hiển thị đồng bộ trên Timeline & Preview.</p></div>)}
       {(tab === 'fx' || tab === 'tpl') && <p className="p-4 text-mute">{t('unsupported')}</p>}
     </aside>
   );

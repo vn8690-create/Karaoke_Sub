@@ -19,7 +19,7 @@ interface S {
 }
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export const useStudio = create<S>((set, get) => ({
-  tracks: TRACKS, clips: demoClips(), media: [], playhead: 0, playing: false, zoom: 60, aspect: '16:9', grid: false, safe: false, snap: true,
+  tracks: TRACKS, clips: [], media: [], playhead: 0, playing: false, zoom: 60, aspect: '16:9', grid: false, safe: false, snap: true,
   leftW: 260, rightW: 280, tlH: 250, toast: '', bottomTab: 'timeline', wizard: false, renderDialog: false, past: [], future: [],
   set: (p) => set(p),
   commit: () => set((s) => ({ past: [...s.past.slice(-99), s.clips], future: [] })),
@@ -32,6 +32,6 @@ export const useStudio = create<S>((set, get) => ({
     get().commit(); set((s) => ({ clips: s.clips.flatMap((x) => (x.id === id ? [{ ...x, dur: t - x.start }, { ...x, id: uid(), start: t, dur: x.start + x.dur - t, off: x.off + (t - x.start) }] : [x])) })); },
   remove: (id) => { get().commit(); set((s) => ({ clips: s.clips.filter((c) => c.id !== id), sel: s.sel === id ? undefined : s.sel })); },
   toggle: (id, k) => set((s) => ({ tracks: s.tracks.map((t) => (t.id === id ? { ...t, [k]: !t[k] } : t)) })),
-  reset: () => set({ clips: demoClips(), past: [], future: [], playhead: 0, playing: false, sel: undefined }),
+  reset: () => set({ clips: [], past: [], future: [], playhead: 0, playing: false, sel: undefined }),
   notify: (m) => { set({ toast: m }); clearTimeout(toastTimer); toastTimer = setTimeout(() => set({ toast: '' }), 3500); },
 }));

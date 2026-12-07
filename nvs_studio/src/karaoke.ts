@@ -123,6 +123,20 @@ export function insertAfter(lines: KLine[], afterId: string | undefined, text: s
   const nl = makeLine(text, start, end, lang); if (!nl) return { lines };
   return { lines: [...lines.slice(0, k + 1), nl, ...lines.slice(k + 1)], id: nl.id };
 }
+/** Insert a canonical lyric line at a requested timestamp (e.g. playhead) without overlapping neighbors. */
+export function insertAt(lines: KLine[], atSec: number, text: string, defaultDur = 3.5, lang?: string): { lines: KLine[]; id?: string; error?: string } {
+  const start = Math.max(0, r3(atSec));
+  const overlap = lines.find((l) => start >= lStart(l) && start < lEnd(l));
+  if (overlap) return { lines, error: 'Playhead đang nằm trong một câu hát khác. Hãy di chuyển playhead tới khoảng trống.' };
+  const nextIdx = lines.findIndex((l) => lStart(l) > start);
+  const nextStart = nextIdx >= 0 ? lStart(lines[nextIdx]) - 0.02 : Infinity;
+  const end = r3(Math.min(start + Math.max(MIN * 2, defaultDur), nextStart));
+  if (end - start < MIN * 2) return { lines, error: 'Khoảng trống tại playhead quá ngắn để chèn câu mới.' };
+  const nl = makeLine(text, start, end, lang);
+  if (!nl) return { lines, error: 'Nội dung câu hát đang trống.' };
+  const at = nextIdx >= 0 ? nextIdx : lines.length;
+  return { lines: [...lines.slice(0, at), nl, ...lines.slice(at)], id: nl.id };
+}
 /** Câu đang hiển thị tại thời điểm t (có chờ trước 0,4s và giữ sau 0,25s). */
 export function lineAt(lines: KLine[], t: number): number {
   let best = -1; for (let i = 0; i < lines.length; i++) { if (lStart(lines[i]) - 0.4 <= t && t <= lEnd(lines[i]) + 0.25) best = i; else if (lStart(lines[i]) - 0.4 > t) break; }
