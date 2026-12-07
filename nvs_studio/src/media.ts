@@ -1,4 +1,5 @@
 import { uid, useStudio, type Media } from './store';
+import type { BackendClient, BackendProject } from './backend';
 export async function importFile(f: File): Promise<Media> {
   const url = URL.createObjectURL(f), base = { id: uid(), name: f.name, url };
   if (f.type.startsWith('image')) return { ...base, kind: 'image', dur: 5 };
@@ -19,6 +20,23 @@ export async function importFile(f: File): Promise<Media> {
 export async function importFiles(files: File[]) {
   const s = useStudio.getState();
   for (const f of files) { try { s.addMedia(await importFile(f)); } catch (e) { s.notify((e as Error).message); } }
+}
+/** Download a backend project's audio.wav and attach it onto track A1. */
+export async function attachBackendAudio(client: BackendClient, p: BackendProject, signal?: AbortSignal) {
+  const name = p.files.audio;
+  const st = useStudio.getState();
+  if (!name) return;
+  const r = await fetch(client.fileUrl(p.id, name), { signal });
+  if (!r.ok) throw new Error('Không tải được file nhạc từ backend.');
+  const blob = await r.blob();
+  const before = st.media.length;
+  await importFiles([new File([blob], name, { type: blob.type || 'audio/mpeg' })]);
+  const med = useStudio.getState().media[before];
+  if (med) {
+    const st2 = useStudio.getState();
+    st2.set({ clips: st2.clips.filter((c) => !(c.track === 'A1' && c.kind === 'audio')), playhead: 0, playing: false });
+    st2.addClip({ track: 'A1', start: 0, dur: med.dur, off: 0, label: med.name, kind: 'audio', src: med.url, x: 0.5, y: 0.5, scale: 1, opacity: 1 });
+  }
 }
 // Phát âm thanh đồng bộ với playhead (nhạc + giọng). Phần video chưa phát tiếng trong bản này.
 const els = new Map<string, HTMLAudioElement>();

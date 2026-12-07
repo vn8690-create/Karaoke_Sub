@@ -54,69 +54,90 @@ export default function BackgroundLibrary() {
     return () => ac.abort();
   }, [client, pid]);
 
+  useEffect(() => {
+    return () => {
+      const active = ctl.current;
+      ctl.current = null;
+      active?.abort();
+    };
+  }, [pid]);
+
   const cancel = () => {
-    ctl.current?.abort();
+    const active = ctl.current;
     ctl.current = null;
+    active?.abort();
     setBusy(false);
     setStatus('Đã hủy tác vụ tìm/gắn nền.');
   };
 
   const saveKey = async () => {
     if (!pexelsKey.trim() || busy) return;
-    setBusy(true); setError(''); setStatus('Đang lưu khóa Pexels cục bộ…');
+    ctl.current?.abort();
     const ac = new AbortController(); ctl.current = ac;
+    setBusy(true); setError(''); setStatus('Đang lưu khóa Pexels cục bộ…');
     try {
       const res = await client.saveBackgroundSettings(pexelsKey.trim(), ac.signal);
+      if (ctl.current !== ac) return;
       setProviders(res.providers || []);
       setPexelsKey('');
       setStatus('Đã lưu Pexels API key vào cấu hình cục bộ.');
     } catch (e) {
+      if (ctl.current !== ac) return;
       if ((e as Error).name !== 'AbortError') setError((e as Error).message);
-    } finally { setBusy(false); ctl.current = null; }
+    } finally { if (ctl.current === ac) { setBusy(false); ctl.current = null; } }
   };
 
   const searchOnline = async () => {
     if (!query.trim() || busy) return;
-    setBusy(true); setError(''); setStatus('Đang tìm video nền online…');
+    ctl.current?.abort();
     const ac = new AbortController(); ctl.current = ac;
+    setBusy(true); setError(''); setStatus('Đang tìm video nền online…');
     try {
       const res = await client.searchOnlineBackgrounds(query.trim(), provider, 6, ac.signal);
+      if (ctl.current !== ac) return;
       setAssets(res.assets || []);
       setStatus(res.assets?.length ? `Tìm thấy ${res.assets.length} clip nền.` : 'Không tìm thấy video phù hợp.');
     } catch (e) {
+      if (ctl.current !== ac) return;
       if ((e as Error).name === 'AbortError') setStatus('Đã hủy tìm kiếm.');
       else setError((e as Error).message);
-    } finally { setBusy(false); ctl.current = null; }
+    } finally { if (ctl.current === ac) { setBusy(false); ctl.current = null; } }
   };
 
   const scanLocal = async () => {
     if (!folder.trim() || busy) return;
-    setBusy(true); setError(''); setStatus('Đang quét thư mục video local…');
+    ctl.current?.abort();
     const ac = new AbortController(); ctl.current = ac;
+    setBusy(true); setError(''); setStatus('Đang quét thư mục video local…');
     try {
       const res = await client.scanLocalBackgrounds(folder.trim(), recursive, ac.signal);
+      if (ctl.current !== ac) return;
       setAssets(res.assets || []);
       setStatus(res.assets?.length ? `Tìm thấy ${res.assets.length} tệp nền local.` : 'Thư mục không có video hợp lệ.');
     } catch (e) {
+      if (ctl.current !== ac) return;
       if ((e as Error).name === 'AbortError') setStatus('Đã hủy quét thư mục.');
       else setError((e as Error).message);
-    } finally { setBusy(false); ctl.current = null; }
+    } finally { if (ctl.current === ac) { setBusy(false); ctl.current = null; } }
   };
 
   const attachAsset = async (assetId: string) => {
     if (!pid) { setError('Cần mở dự án backend trước khi gắn nền.'); return; }
-    setBusy(true); setError(''); setStatus('Đang tải và kiểm tra video nền cho dự án…');
+    ctl.current?.abort();
     const ac = new AbortController(); ctl.current = ac;
+    setBusy(true); setError(''); setStatus('Đang tải và kiểm tra video nền cho dự án…');
     try {
       await client.applyBackground(pid, { mode: 'selected', asset_id: assetId }, ac.signal);
-      const done = await client.wait(pid, (p) => setStatus(p.message || 'Đang chuẩn bị nền…'), ac.signal, 500);
+      const done = await client.wait(pid, (p) => { if (ctl.current === ac) setStatus(p.message || 'Đang chuẩn bị nền…'); }, ac.signal, 500);
+      if (ctl.current !== ac) return;
       setCurrentBg(done.background_info ?? null);
       setStatus('Đã gắn nền cho dự án backend thành công.');
       studio.notify('Đã cập nhật video nền cho dự án backend.');
     } catch (e) {
+      if (ctl.current !== ac) return;
       if ((e as Error).name === 'AbortError') setStatus('Đã hủy chờ gắn nền.');
       else setError((e as Error).message);
-    } finally { setBusy(false); ctl.current = null; }
+    } finally { if (ctl.current === ac) { setBusy(false); ctl.current = null; } }
   };
 
   return (

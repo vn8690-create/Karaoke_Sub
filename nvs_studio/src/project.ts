@@ -53,6 +53,46 @@ export interface HydratedProject {
 
 const VALID_SOURCES = new Set<Source>(['none', 'file', 'mock', 'backend']);
 const VALID_EFFECTS = new Set<Effect>(Object.keys(EFFECTS) as Effect[]);
+const VALID_KINDS = new Set<Clip['kind']>(['video', 'audio', 'vocal', 'lyrics', 'fx']);
+
+function sanitizeTracks(raw: unknown[]): Track[] {
+  const out: Track[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const t = item as Partial<Track>;
+    if (typeof t.id !== 'string' || !t.id.trim() || typeof t.name !== 'string' || typeof t.kind !== 'string' || !VALID_KINDS.has(t.kind as Clip['kind'])) continue;
+    out.push({ id: t.id, name: t.name, kind: t.kind as Clip['kind'], mute: Boolean(t.mute), lock: Boolean(t.lock), hide: Boolean(t.hide) });
+  }
+  return out;
+}
+
+function sanitizeClips(raw: unknown[]): Clip[] {
+  const out: Clip[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const c = item as Partial<Clip>;
+    if (typeof c.id !== 'string' || !c.id.trim() || typeof c.track !== 'string' || !c.track.trim()) continue;
+    if (typeof c.kind !== 'string' || !VALID_KINDS.has(c.kind as Clip['kind'])) continue;
+    if (typeof c.start !== 'number' || !Number.isFinite(c.start) || typeof c.dur !== 'number' || !Number.isFinite(c.dur) || c.dur <= 0) continue;
+    const off = typeof c.off === 'number' && Number.isFinite(c.off) ? Math.max(0, c.off) : 0;
+    const x = typeof c.x === 'number' && Number.isFinite(c.x) ? clamp(c.x, 0, 1) : 0.5;
+    const y = typeof c.y === 'number' && Number.isFinite(c.y) ? clamp(c.y, 0, 1) : 0.5;
+    const scale = typeof c.scale === 'number' && Number.isFinite(c.scale) ? clamp(c.scale, 0.3, 3) : 1;
+    const opacity = typeof c.opacity === 'number' && Number.isFinite(c.opacity) ? clamp(c.opacity, 0, 1) : 1;
+    out.push({
+      id: c.id,
+      track: c.track,
+      start: Math.max(0, c.start),
+      dur: c.dur,
+      off,
+      label: typeof c.label === 'string' ? c.label : '',
+      kind: c.kind as Clip['kind'],
+      ...(typeof c.text === 'string' ? { text: c.text } : {}),
+      x, y, scale, opacity,
+    });
+  }
+  return out;
+}
 
 function sanitizeStyle(raw: unknown): KStyle {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_STYLE };
@@ -212,8 +252,11 @@ export function deserializeProject(jsonText: string): HydratedProject {
     throw new Error('File dự án thiếu danh sách track hoặc clip.');
   }
 
-  const tracks = doc.tracks.map((t) => ({ ...t }));
-  const allClips = doc.clips.map((c) => ({ ...c })) as Clip[];
+  const tracks = sanitizeTracks(doc.tracks);
+  if (!tracks.length) {
+    throw new Error('File dự án không có track hợp lệ.');
+  }
+  const allClips = sanitizeClips(doc.clips);
   const nonLyricClips = allClips.filter((c) => c.kind !== 'lyrics');
   const legacyLyricClips = allClips.filter((c) => c.kind === 'lyrics');
 

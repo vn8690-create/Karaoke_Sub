@@ -25,7 +25,9 @@ export default function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName; if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      const g = useStudio.getState(), kar = g.bottomTab === 'karaoke', undo = () => (kar ? useKaraoke.getState().undo() : g.undo()), redo = () => (kar ? useKaraoke.getState().redo() : g.redo());
+      const g = useStudio.getState(), kk = useKaraoke.getState();
+      const kar = g.bottomTab === 'karaoke' || (g.sel === undefined && kk.sel !== undefined);
+      const undo = () => (kar ? kk.undo() : g.undo()), redo = () => (kar ? kk.redo() : g.redo());
       if (e.code === 'Space') { e.preventDefault(); g.set({ playing: !g.playing }); }
       else if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); } else if (e.ctrlKey && e.key === 'y') { e.preventDefault(); redo(); }
       else if (e.ctrlKey && e.key === 's') { e.preventDefault(); saveProject(); }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Loader2, Upload, X } from 'lucide-react';
 import { BackendClient, type BackendProject, type RenderOptions, type SubtitleOptions } from '../backend';
 import { useKaraoke } from '../karaokeStore';
+import { attachBackendAudio } from '../media';
 import { useStudio } from '../store';
 
 export default function RenderDialog() {
@@ -15,14 +16,27 @@ export default function RenderDialog() {
   const control = useRef<AbortController | null>(null);
   const pid = karaoke.projectId;
 
+  const loadedId = useRef<string | undefined>(undefined);
+
   useEffect(() => {
     if (!studio.renderDialog || !pid) return;
+    if (loadedId.current === pid) return;
+    const ac = new AbortController();
     setError(''); setCompleted(false); setProgress(0); setMessage('Đang kiểm tra dự án backend…');
-    client.project(pid).then((p) => {
+    client.project(pid, ac.signal).then((p) => {
+      if (ac.signal.aborted) return;
+      loadedId.current = p.id;
       setProject(p); setMessage(p.status === 'ready' ? 'Đã kết nối backend.' : (p.message || p.status));
       setMode(p.files.instrumental ? 'instrumental' : 'original');
-    }).catch((e) => setError((e as Error).message));
+    }).catch((e) => {
+      if (!ac.signal.aborted) setError((e as Error).message);
+    });
+    return () => ac.abort();
   }, [client, pid, studio.renderDialog]);
+
+  useEffect(() => {
+    if (!studio.renderDialog) loadedId.current = undefined;
+  }, [studio.renderDialog]);
 
   if (!studio.renderDialog) return null;
 
@@ -37,17 +51,26 @@ export default function RenderDialog() {
 
   const restoreZip = async (file?: File) => {
     if (!file || busy) return;
+    const ac = new AbortController();
+    control.current = ac;
     setError(''); setCompleted(false); setBusy(true); setMessage('Đang khôi phục dự án từ file ZIP…');
-    control.current = new AbortController();
     try {
-      const restored = await client.importBackup(file, control.current.signal);
+      const restored = await client.importBackup(file, ac.signal);
+      if (control.current !== ac) return;
+      loadedId.current = restored.id;
       setProject(restored);
+      setMode(restored.files.instrumental ? 'instrumental' : 'original');
       karaoke.load(client.linesOf(restored), 'backend', { projectId: restored.id, duration: restored.duration, title: restored.title });
-      setMessage(`Đã khôi phục dự án "${restored.title || restored.id}" từ ZIP.`);
+      try { await attachBackendAudio(client, restored, ac.signal); } catch (audioErr) {
+        if ((audioErr as Error).name !== 'AbortError') studio.notify((audioErr as Error).message);
+      }
+      if (control.current !== ac) return;
+      setMessage(`Đã khôi phục dự án "${restored.title || restored.id}" từ ZIP và nạp lại âm thanh.`);
       studio.notify('Đã khôi phục dự án ZIP trên backend.');
     } catch (e) {
+      if (control.current !== ac) return;
       setError((e as Error).name === 'AbortError' ? 'Đã hủy khôi phục ZIP.' : (e as Error).message);
-    } finally { setBusy(false); control.current = null; }
+    } finally { if (control.current === ac) { setBusy(false); control.current = null; } }
   };
 
   const check = () => {
@@ -61,34 +84,41 @@ export default function RenderDialog() {
 
   const render = async () => {
     setError(''); setCompleted(false); setProgress(0);
+    const ac = new AbortController();
     try {
       const id = check();
-      setBusy(true); setRendering(true); control.current = new AbortController();
+      setBusy(true); setRendering(true); control.current = ac;
       setMessage('Gửi yêu cầu xuất MP4…');
-      await client.render(id, { ...styleOptions(), audio_mode: mode });
+      await client.render(id, { ...styleOptions(), audio_mode: mode }, ac.signal);
       const result = await client.wait(id, (p) => {
+        if (control.current !== ac) return;
         setProgress(Math.round(p.progress || 0));
         setMessage(p.message || p.status);
-      }, control.current.signal, 600);
+      }, ac.signal, 600);
+      if (control.current !== ac) return;
       setProject(result);
       if (!result.files.video) throw new Error('Backend báo hoàn tất nhưng không có file MP4.');
       const quality = await client.quality(id);
       if (!quality.ok) throw new Error('Video cần kiểm tra: ' + quality.issues.map((i) => i.message).join('; '));
       setCompleted(true); setMessage('Đã xuất MP4 và kiểm tra chất lượng thành công.');
     } catch (e) {
-      setError((e as Error).name === 'AbortError' ? 'Đã dừng theo dõi tác vụ.' : (e as Error).message);
-    } finally { setBusy(false); setRendering(false); control.current = null; }
+      if (control.current === ac) setError((e as Error).name === 'AbortError' ? 'Đã dừng theo dõi tác vụ.' : (e as Error).message);
+    } finally { if (control.current === ac) { setBusy(false); setRendering(false); control.current = null; } }
   };
 
   const subtitles = async () => {
     setError(''); setCompleted(false);
+    const ac = new AbortController();
     try {
       const id = check();
+      control.current = ac;
       setBusy(true); setMessage('Đang tạo LRC, SRT, ASS…');
-      const p = await client.subtitles(id, styleOptions());
+      const p = await client.subtitles(id, styleOptions(), ac.signal);
+      if (control.current !== ac) return;
       setProject(p); setMessage('Đã xuất phụ đề trên backend.');
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
+    } catch (e) {
+      if (control.current === ac) setError((e as Error).name === 'AbortError' ? 'Đã hủy tạo phụ đề.' : (e as Error).message);
+    } finally { if (control.current === ac) { setBusy(false); control.current = null; } }
   };
 
   const cancel = async () => {

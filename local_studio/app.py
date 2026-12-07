@@ -274,13 +274,17 @@ def _memory_mb() -> tuple[int | None, int | None]:
                     ("ullAvailPageFile", ctypes.c_ulonglong),
                     ("ullTotalVirtual", ctypes.c_ulonglong),
                     ("ullAvailVirtual", ctypes.c_ulonglong),
-                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
                 ]
 
             stat = _MemStatus()
             stat.dwLength = ctypes.sizeof(_MemStatus)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(_MemStatus)]
+            kernel32.GlobalMemoryStatusEx.restype = ctypes.c_int
+            if kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
                 return int(stat.ullTotalPhys // (1024 * 1024)), int(stat.ullAvailPhys // (1024 * 1024))
+            return None, None
         except (OSError, AttributeError, ValueError):
             return None, None
     try:

@@ -6,18 +6,13 @@ import { BackendClient, type BackendProject } from '../backend';
 import { MockAIAdapter } from '../adapters/mock';
 import { BackendAIAdapter } from '../adapters/backend';
 import { guessSep, lid } from '../karaoke';
-import { importFiles } from '../media';
+import { attachBackendAudio } from '../media';
 import type { AIAdapter, AlignRequest, AlignResult, JobProgress, JobState } from '../contracts';
 
 const STEPS = ['Nguồn', 'Ngôn ngữ & lời', 'Xử lý', 'Kết quả'];
 const LABEL: Record<JobState, string> = { idle: 'Chưa chạy', 'model-missing': 'Chưa tải model', 'downloading-model': 'Đang tải model', analyzing: 'Đang phân tích', recognizing: 'Đang nhận diện lời', aligning: 'Đang căn thời gian', done: 'Thành công', error: 'Lỗi', cancelled: 'Đã hủy' };
 
-async function attachAudio(client: BackendClient, p: BackendProject) {
-  const name = p.files.audio; const st = useStudio.getState(); if (!name) return;
-  const r = await fetch(client.fileUrl(p.id, name)); if (!r.ok) throw new Error('Không tải được file nhạc từ backend.');
-  const blob = await r.blob(), before = st.media.length; await importFiles([new File([blob], name, { type: blob.type || 'audio/mpeg' })]);
-  const med = useStudio.getState().media[before]; if (med) { const st2 = useStudio.getState(); st2.set({ clips: st2.clips.filter((c) => !(c.track === 'A1' && c.kind === 'audio')), playhead: 0, playing: false }); st2.addClip({ track: 'A1', start: 0, dur: med.dur, off: 0, label: med.name, kind: 'audio', src: med.url, x: 0.5, y: 0.5, scale: 1, opacity: 1 }); }
-}
+const attachAudio = attachBackendAudio;
 export default function Wizard() {
   const m = useStudio(), k = useKaraoke(); const client = useMemo(() => new BackendClient(), []); const ctl = useRef<AbortController | null>(null);
   const [step, setStep] = useState(0), [engine, setEngine] = useState<'mock' | 'backend'>('mock'), [lang, setLang] = useState<'vi' | 'ja' | 'en' | 'auto'>('vi'), [lyrics, setLyrics] = useState('');
@@ -54,15 +49,20 @@ export default function Wizard() {
   };
   const restoreBackupZip = async (archive?: File) => {
     if (!archive || uploading) return;
+    const ac = new AbortController();
+    ctl.current = ac;
     setUploading(true); setUploadError('');
-    ctl.current = new AbortController();
     try {
-      const restored = await client.importBackup(archive, ctl.current.signal);
-      setProjects(await client.projects()); setPid(restored.id);
+      const restored = await client.importBackup(archive, ac.signal);
+      if (ctl.current !== ac) return;
+      const list = await client.projects(ac.signal);
+      if (ctl.current !== ac) return;
+      setProjects(list); setPid(restored.id);
       m.notify('Đã khôi phục dự án từ ZIP: ' + (restored.title || restored.id));
     } catch (e) {
+      if (ctl.current !== ac) return;
       setUploadError((e as Error).name === 'AbortError' ? 'Đã hủy khôi phục ZIP.' : (e as Error).message);
-    } finally { setUploading(false); ctl.current = null; }
+    } finally { if (ctl.current === ac) { setUploading(false); ctl.current = null; } }
   };
   const openExisting = async () => {
     if (!pid) return;

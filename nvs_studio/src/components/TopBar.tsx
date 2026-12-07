@@ -20,7 +20,9 @@ export function saveProject() {
     referenceDraft: k.referenceDraft,
     countdown: k.countdown,
   });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })); a.download = 'du-an.nvs.json'; a.click();
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = url; a.download = 'du-an.nvs.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   s.notify('Đã lưu dự án .nvs.json (gồm timeline và toàn bộ lời Karaoke).');
 }
 function formatTelemetry(info: BackendSystemInfo): string {
@@ -35,21 +37,37 @@ function formatTelemetry(info: BackendSystemInfo): string {
   return `${gpuPart}${ramPart}${cpuPart}${ffPart}`;
 }
 export default function TopBar() {
-  const s = useStudio(); const open = useRef<HTMLInputElement>(null);
+  const s = useStudio(); const k = useKaraoke(); const open = useRef<HTMLInputElement>(null);
   const client = useMemo(() => new BackendClient(), []);
+  const sysCtl = useRef<AbortController | null>(null);
   const [sysState, setSysState] = useState<'loading' | 'ok' | 'error'>('loading');
   const [sysInfo, setSysInfo] = useState<BackendSystemInfo | null>(null);
   const [sysError, setSysError] = useState('');
   const refreshSystem = useCallback(async () => {
+    sysCtl.current?.abort();
+    const ac = new AbortController();
+    sysCtl.current = ac;
     setSysState('loading'); setSysError('');
     try {
-      const info = await client.system();
+      const info = await client.system(ac.signal);
+      if (sysCtl.current !== ac) return;
       setSysInfo(info); setSysState('ok');
     } catch (e) {
+      if (sysCtl.current !== ac || (e as Error).name === 'AbortError') return;
       setSysInfo(null); setSysState('error'); setSysError((e as Error).message);
+    } finally {
+      if (sysCtl.current === ac) sysCtl.current = null;
     }
   }, [client]);
-  useEffect(() => { void refreshSystem(); }, [refreshSystem]);
+  useEffect(() => {
+    void refreshSystem();
+    return () => { sysCtl.current?.abort(); sysCtl.current = null; };
+  }, [refreshSystem]);
+  const useKarUndo = s.bottomTab === 'karaoke' || (s.sel === undefined && k.sel !== undefined);
+  const canUndo = useKarUndo ? k.past.length > 0 : s.past.length > 0;
+  const canRedo = useKarUndo ? k.future.length > 0 : s.future.length > 0;
+  const doUndo = () => (useKarUndo ? k.undo() : s.undo());
+  const doRedo = () => (useKarUndo ? k.redo() : s.redo());
   const nope = (what: string) => s.notify(`${what}: ${t('unsupported')}`);
   const onOpen = async (f?: File) => {
     if (!f) return;
@@ -73,8 +91,8 @@ export default function TopBar() {
       <input ref={open} type="file" accept=".json" hidden onChange={(e) => { void onOpen(e.target.files?.[0]); e.target.value = ''; }} />
       <button className="btn" title="Lưu (Ctrl+S)" onClick={saveProject}><Save size={15} />{t('tb.save')}</button>
       <span className="w-px h-6 bg-line mx-1" />
-      <button className="btn" title="Hoàn tác (Ctrl+Z)" disabled={!s.past.length} onClick={s.undo}><Undo2 size={15} /></button>
-      <button className="btn" title="Làm lại (Ctrl+Y)" disabled={!s.future.length} onClick={s.redo}><Redo2 size={15} /></button>
+      <button className="btn" title="Hoàn tác (Ctrl+Z)" disabled={!canUndo} onClick={doUndo}><Undo2 size={15} /></button>
+      <button className="btn" title="Làm lại (Ctrl+Y)" disabled={!canRedo} onClick={doRedo}><Redo2 size={15} /></button>
       <span className="w-px h-6 bg-line mx-1" />
       <button className="btn" title="Auto Karaoke Wizard (engine MOCK hoặc backend local_studio)" onClick={() => s.set({ wizard: true })}><Wand2 size={15} />{t('tb.auto')}</button>
       <div className="flex-1" />

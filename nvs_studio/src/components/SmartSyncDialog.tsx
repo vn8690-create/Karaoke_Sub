@@ -34,26 +34,35 @@ export default function SmartSyncDialog({ open, onClose }: { open: boolean; onCl
     setPreview(null);
     setSelected({});
     const ac = new AbortController();
+    ctl.current?.abort();
     ctl.current = ac;
     setBusy(true);
     client.project(pid, ac.signal)
       .then((p) => {
+        if (ctl.current !== ac) return;
         setProject(p);
-        setText(karaoke.referenceDraft || p.reference_lyrics?.raw_text || '');
+        setText(useKaraoke.getState().referenceDraft || p.reference_lyrics?.raw_text || '');
         setStatusMsg(p.smart_sync?.can_undo ? 'Có thể hoàn tác bản Smart Sync gần nhất.' : 'Nhập hoặc tải TXT chuẩn rồi bấm Xem trước.');
       })
       .catch((e) => {
+        if (ctl.current !== ac) return;
         if ((e as Error).name !== 'AbortError') setError((e as Error).message);
       })
-      .finally(() => { setBusy(false); ctl.current = null; });
-    return () => ac.abort();
-  }, [open, pid, client, karaoke.referenceDraft]);
+      .finally(() => {
+        if (ctl.current === ac) { setBusy(false); ctl.current = null; }
+      });
+    return () => {
+      ac.abort();
+      if (ctl.current === ac) ctl.current = null;
+    };
+  }, [open, pid, client]);
 
   if (!open) return null;
 
   const cancel = () => {
-    ctl.current?.abort();
+    const active = ctl.current;
     ctl.current = null;
+    active?.abort();
     setBusy(false);
     setStatusMsg('Đã hủy thao tác đang chờ.');
   };
@@ -86,13 +95,16 @@ export default function SmartSyncDialog({ open, onClose }: { open: boolean; onCl
       setError('Hãy nhập hoặc tải lên lời chuẩn TXT trước.');
       return;
     }
-    setBusy(true); setError(''); setStatusMsg('Đang lưu lời chuẩn và phân tích so khớp…');
+    ctl.current?.abort();
     const ac = new AbortController(); ctl.current = ac;
+    setBusy(true); setError(''); setStatusMsg('Đang lưu lời chuẩn và phân tích so khớp…');
     try {
       const saved = await client.saveReference(pid, text, ac.signal);
+      if (ctl.current !== ac) return;
       setProject(saved);
       karaoke.set({ referenceDraft: text });
       const res = await client.smartSyncPreview(pid, ac.signal);
+      if (ctl.current !== ac) return;
       setPreview(res);
       const initial: Record<string, boolean> = {};
       for (const row of res.items) if (row.status === 'safe') initial[row.id] = true;
@@ -101,9 +113,10 @@ export default function SmartSyncDialog({ open, onClose }: { open: boolean; onCl
         `Xong: ${res.counts.safe} câu xanh · ${res.counts.review} câu vàng · ${res.counts.blocked} câu đỏ · ${res.counts.same} không đổi.`,
       );
     } catch (e) {
+      if (ctl.current !== ac) return;
       if ((e as Error).name === 'AbortError') setStatusMsg('Đã hủy xem trước Smart Sync.');
       else setError((e as Error).message);
-    } finally { setBusy(false); ctl.current = null; }
+    } finally { if (ctl.current === ac) { setBusy(false); ctl.current = null; } }
   };
 
   const selectedIds = preview ? preview.items.filter((r) => (r.status === 'safe' || r.status === 'review') && selected[r.id]).map((r) => r.id) : [];
@@ -112,10 +125,12 @@ export default function SmartSyncDialog({ open, onClose }: { open: boolean; onCl
     if (!pid || !preview || !selectedIds.length) return;
     const reviewCount = preview.items.filter((r) => r.status === 'review' && selected[r.id]).length;
     if (reviewCount > 0 && !window.confirm(`Bạn đã chọn ${reviewCount} câu VÀNG có thể ước lượng cục bộ mốc từ. Áp dụng rồi nghe kiểm tra lại?`)) return;
-    setBusy(true); setError(''); setStatusMsg('Đang áp dụng các câu đã duyệt lên backend…');
+    ctl.current?.abort();
     const ac = new AbortController(); ctl.current = ac;
+    setBusy(true); setError(''); setStatusMsg('Đang áp dụng các câu đã duyệt lên backend…');
     try {
       const updated = await client.smartSyncApply(pid, preview.revision, selectedIds, ac.signal);
+      if (ctl.current !== ac) return;
       setProject(updated);
       setPreview(null);
       setSelected({});
@@ -124,26 +139,30 @@ export default function SmartSyncDialog({ open, onClose }: { open: boolean; onCl
       studio.notify(`Smart Sync đã cập nhật ${selectedIds.length} câu; có thể hoàn tác nếu cần.`);
       setStatusMsg(`Đã áp dụng ${selectedIds.length} câu thành công.`);
     } catch (e) {
+      if (ctl.current !== ac) return;
       if ((e as Error).name === 'AbortError') setStatusMsg('Đã hủy theo dõi áp dụng.');
       else setError((e as Error).message);
-    } finally { setBusy(false); ctl.current = null; }
+    } finally { if (ctl.current === ac) { setBusy(false); ctl.current = null; } }
   };
 
   const runUndo = async () => {
     if (!pid || !project?.smart_sync?.can_undo) return;
-    setBusy(true); setError(''); setStatusMsg('Đang hoàn tác Smart Sync trên backend…');
+    ctl.current?.abort();
     const ac = new AbortController(); ctl.current = ac;
+    setBusy(true); setError(''); setStatusMsg('Đang hoàn tác Smart Sync trên backend…');
     try {
       const restored = await client.smartSyncUndo(pid, ac.signal);
+      if (ctl.current !== ac) return;
       setProject(restored);
       setPreview(null);
       karaoke.load(client.linesOf(restored), 'backend', { projectId: restored.id, duration: restored.duration, title: restored.title });
       studio.notify('Đã hoàn tác Smart Sync và khôi phục mốc thời gian trước đó.');
       setStatusMsg('Đã hoàn tác Smart Sync thành công.');
     } catch (e) {
+      if (ctl.current !== ac) return;
       if ((e as Error).name === 'AbortError') setStatusMsg('Đã hủy thao tác hoàn tác.');
       else setError((e as Error).message);
-    } finally { setBusy(false); ctl.current = null; }
+    } finally { if (ctl.current === ac) { setBusy(false); ctl.current = null; } }
   };
 
   const auditionAt = (start?: number, end?: number) => {

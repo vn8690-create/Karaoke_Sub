@@ -158,8 +158,8 @@ export class BackendClient {
   shift = (id: string, offsetSeconds: number) => this.req<BackendProject>('POST', '/api/projects/' + encodeURIComponent(id) + '/timing', { offset_seconds: offsetSeconds });
   align = (id: string, o: AlignOptions & { text: string }) => this.req<BackendProject>('POST', '/api/projects/' + encodeURIComponent(id) + '/align', { model: 'small', device: 'auto', separate: true, ...o });
   transcribe = (id: string, o: AlignOptions) => this.req<BackendProject>('POST', '/api/projects/' + encodeURIComponent(id) + '/transcribe', { model: 'small', device: 'auto', separate: true, ...o });
-  subtitles = (id: string, o: SubtitleOptions) => this.req<BackendProject>('POST', '/api/projects/' + encodeURIComponent(id) + '/subtitles', o);
-  render = (id: string, o: RenderOptions) => this.req<BackendProject>('POST', '/api/projects/' + encodeURIComponent(id) + '/render', o);
+  subtitles = (id: string, o: SubtitleOptions, signal?: AbortSignal) => this.req<BackendProject>('POST', '/api/projects/' + encodeURIComponent(id) + '/subtitles', o, signal);
+  render = (id: string, o: RenderOptions, signal?: AbortSignal) => this.req<BackendProject>('POST', '/api/projects/' + encodeURIComponent(id) + '/render', o, signal);
   cancelRender = (id: string) => this.req<{ status: string; message: string }>('POST', '/api/projects/' + encodeURIComponent(id) + '/render/cancel');
   quality = (id: string) => this.req<{ ok: boolean; issues: { code: string; message: string }[] }>('GET', '/api/projects/' + encodeURIComponent(id) + '/quality');
   fileUrl = (id: string, name: string) => this.base + '/api/projects/' + encodeURIComponent(id) + '/files/' + encodeURIComponent(name);

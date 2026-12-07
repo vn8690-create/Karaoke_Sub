@@ -142,6 +142,17 @@ describe('Canonical lyric model & .nvs.json v1 backward compatibility', () => {
     expect(() => deserializeProject('not json')).toThrow(/JSON/);
     expect(() => deserializeProject(JSON.stringify({ version: 2, tracks: [], clips: [] }))).toThrow(/phiên bản/);
     expect(() => deserializeProject(JSON.stringify({ version: 1, tracks: 'bad', clips: [] }))).toThrow(/thiếu danh sách/);
+    expect(() => deserializeProject(JSON.stringify({ version: 1, tracks: [null], clips: [] }))).toThrow(/track hợp lệ/);
+
+    // Sanitizes corrupt/null clip entries without throwing NaN/TypeError
+    const partial = deserializeProject(JSON.stringify({
+      version: 1,
+      tracks: [null, TRACKS[0], TRACKS[1]],
+      clips: [null, { id: 'bad', track: 'A1', kind: 'audio', start: 'x', dur: 5 }, { id: 'ok', track: 'A1', kind: 'audio', start: 1, dur: 4, off: 0, label: 'a', x: 0.5, y: 0.5, scale: 1, opacity: 1 }],
+    }));
+    expect(partial.tracks).toHaveLength(2);
+    expect(partial.clips).toHaveLength(1);
+    expect(partial.clips[0].id).toBe('ok');
   });
 
   it('store-level canonical flow: insertAt, edit, hydrate, undo/redo and zero duplicate lyric clips in useStudio', () => {
