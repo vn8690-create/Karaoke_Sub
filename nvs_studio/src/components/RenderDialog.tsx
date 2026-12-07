@@ -62,9 +62,10 @@ export default function RenderDialog() {
       setMode(restored.files.instrumental ? 'instrumental' : 'original');
       karaoke.load(client.linesOf(restored), 'backend', { projectId: restored.id, duration: restored.duration, title: restored.title });
       try { await attachBackendAudio(client, restored, ac.signal); } catch (audioErr) {
-        if ((audioErr as Error).name !== 'AbortError') studio.notify((audioErr as Error).message);
+        if ((audioErr as Error).name === 'AbortError' || ac.signal.aborted) throw audioErr;
+        studio.notify((audioErr as Error).message);
       }
-      if (control.current !== ac) return;
+      if (control.current !== ac || ac.signal.aborted) return;
       setMessage(`Đã khôi phục dự án "${restored.title || restored.id}" từ ZIP và nạp lại âm thanh.`);
       studio.notify('Đã khôi phục dự án ZIP trên backend.');
     } catch (e) {
@@ -84,10 +85,12 @@ export default function RenderDialog() {
 
   const render = async () => {
     setError(''); setCompleted(false); setProgress(0);
+    let id: string;
+    try { id = check(); } catch (e) { setError((e as Error).message); return; }
     const ac = new AbortController();
+    control.current = ac;
+    setBusy(true); setRendering(true);
     try {
-      const id = check();
-      setBusy(true); setRendering(true); control.current = ac;
       setMessage('Gửi yêu cầu xuất MP4…');
       await client.render(id, { ...styleOptions(), audio_mode: mode }, ac.signal);
       const result = await client.wait(id, (p) => {
@@ -108,11 +111,13 @@ export default function RenderDialog() {
 
   const subtitles = async () => {
     setError(''); setCompleted(false);
+    let id: string;
+    try { id = check(); } catch (e) { setError((e as Error).message); return; }
     const ac = new AbortController();
+    control.current = ac;
+    setBusy(true);
     try {
-      const id = check();
-      control.current = ac;
-      setBusy(true); setMessage('Đang tạo LRC, SRT, ASS…');
+      setMessage('Đang tạo LRC, SRT, ASS…');
       const p = await client.subtitles(id, styleOptions(), ac.signal);
       if (control.current !== ac) return;
       setProject(p); setMessage('Đã xuất phụ đề trên backend.');
