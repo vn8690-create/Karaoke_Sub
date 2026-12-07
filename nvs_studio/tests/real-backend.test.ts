@@ -25,28 +25,53 @@ describe('NVS client connected to actual FastAPI local_studio (no mock)', () => 
       const client = new BackendClient(process.env.NVS_REAL_BACKEND_URL);
       const health = await client.health();
       expect(health.ok).toBe(true);
+      const sys = await client.system();
+      expect(sys.ffmpeg).toBe(true);
+      expect(sys.ffprobe).toBe(true);
+      expect((sys.cpu_threads ?? 0)).toBeGreaterThanOrEqual(1);
       const page = await fetch(process.env.NVS_REAL_BACKEND_URL + '/nvs/');
       expect(page.ok).toBe(true);
       expect(await page.text()).toContain('/nvs/assets/');
 
-      const created = await client.createProject(makeWav(), 'NVS Bridge Smoke Test');
+      const created = await client.createProject(makeWav(5), 'NVS Bridge Smoke Test');
       expect(created.id).toMatch(/^[a-f0-9]{32}$/);
-      expect(created.duration).toBeGreaterThan(1.9);
+      expect(created.duration).toBeGreaterThan(4.9);
       expect(created.files.audio).toBe('audio.wav');
 
-      const line = makeLine('Xin chào Karaoke', 0.25, 1.75);
+      // Start lyric at 3.2s so 3-note countdown has a full >=3s gap before it.
+      const line = makeLine('Xin chao Karaoke', 3.2, 4.7);
       expect(line).not.toBeNull();
       const saved = await client.saveLyrics(created.id, [line!]);
       expect(saved.segments?.[0]?.words.length).toBeGreaterThan(1);
       expect(client.linesOf(await client.project(created.id))[0].words.length).toBeGreaterThan(1);
 
-      const subs = await client.subtitles(created.id, { resolution: '720p', font_size: 40 });
+      // Smart Lyrics Sync real round-trip: save reference -> preview -> apply -> undo -> re-apply
+      await client.saveReference(created.id, 'Xin chào Karaoke');
+      const smart = await client.smartSyncPreview(created.id);
+      expect(smart.counts.safe).toBe(1);
+      const applied = await client.smartSyncApply(created.id, smart.revision, ['line-0']);
+      expect(applied.smart_sync?.can_undo).toBe(true);
+      expect(client.linesOf(applied)[0].words[1].text).toBe('chào');
+      const undone = await client.smartSyncUndo(created.id);
+      expect(client.linesOf(undone)[0].words[1].text).toBe('chao');
+      const smart2 = await client.smartSyncPreview(created.id);
+      await client.smartSyncApply(created.id, smart2.revision, ['line-0']);
+
+      // Background providers endpoint check
+      const bgProvs = await client.backgroundProviders();
+      expect(bgProvs.providers.some((p) => p.id === 'commons' && p.configured)).toBe(true);
+
+      // Subtitles & MP4 render with 3-note countdown enabled
+      const subs = await client.subtitles(created.id, { resolution: '720p', font_size: 40, countdown: true });
       expect(subs.files.ass).toBe('lyrics.ass');
+      const assText = await (await fetch(client.fileUrl(created.id, subs.files.ass))).text();
+      expect(assText).toContain('Style: Countdown');
+      expect(assText).toContain('♪');
       const srt = await fetch(client.fileUrl(created.id, subs.files.srt));
       expect(srt.ok).toBe(true);
-      expect(await srt.text()).toContain('Xin');
+      expect(await srt.text()).toContain('chào');
 
-      const queued = await client.render(created.id, { audio_mode: 'original', resolution: '720p', font_size: 40 });
+      const queued = await client.render(created.id, { audio_mode: 'original', resolution: '720p', font_size: 40, countdown: true });
       expect(['queued', 'rendering']).toContain(queued.status);
       const ready = await client.wait(created.id, () => undefined, undefined, 200);
       expect(ready.files.video).toBe('karaoke.mp4');
@@ -58,10 +83,17 @@ describe('NVS client connected to actual FastAPI local_studio (no mock)', () => 
       expect(video.headers.get('content-type')).toContain('video/mp4');
       expect((await video.arrayBuffer()).byteLength).toBeGreaterThan(1000);
 
+      // ZIP backup download + real ZIP restore round-trip
       const backup = await fetch(client.backupUrl(created.id));
       expect(backup.ok).toBe(true);
       expect(backup.headers.get('content-type')).toContain('application/zip');
-      expect((await backup.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+      const zipBytes = await backup.arrayBuffer();
+      expect(zipBytes.byteLength).toBeGreaterThan(1000);
+
+      const restored = await client.importBackup(new File([zipBytes], 'karaoke-project-backup.zip', { type: 'application/zip' }));
+      expect(restored.id).toMatch(/^[a-f0-9]{32}$/);
+      expect(restored.id).not.toBe(created.id);
+      expect(client.linesOf(restored)[0].words[1].text).toBe('chào');
     }, 120_000,
   );
 });

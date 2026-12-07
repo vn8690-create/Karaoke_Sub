@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawKaraoke, DEFAULT_STYLE } from '../src/components/karaokeDraw';
+import { countdownNotesAt, drawCountdownNotes, drawKaraoke, DEFAULT_STYLE } from '../src/components/karaokeDraw';
 import type { KLine } from '../src/karaoke';
 
 // Canvas giả ghi lại lệnh vẽ: kiểm tra tô màu đúng theo mốc từng từ mà không cần trình duyệt.
@@ -22,5 +22,31 @@ describe('drawKaraoke', () => {
     const a = fakeCtx(); drawKaraoke(a.ctx, [line], 0, 1.5, 800, 400, { ...DEFAULT_STYLE, effect: 'type', next: false }); expect(a.calls.filter((c) => c.fn === 'fillText').map((c) => c.args[0])).toContain('abcd');
     expect(a.calls.filter((c) => c.fn === 'fillText').map((c) => c.args[0])).not.toContain('efgh');
     expect(() => drawKaraoke(fakeCtx().ctx, [line], -1, 0, 800, 400, DEFAULT_STYLE)).not.toThrow(); expect(() => drawKaraoke(fakeCtx().ctx, [], 0, 0, 800, 400, DEFAULT_STYLE)).not.toThrow();
+  });
+});
+
+describe('three-note countdown lead-in (♪ ♪ ♪)', () => {
+  const spaced: KLine[] = [
+    { id: 'l1', sep: ' ', words: [{ text: 'Một', start: 4, end: 5 }] },
+    { id: 'l2', sep: ' ', words: [{ text: 'Hai', start: 7, end: 8 }] }, // gap = 2s (<3s, no countdown)
+    { id: 'l3', sep: ' ', words: [{ text: 'Ba', start: 12, end: 13 }] }, // gap = 4s (>=3s, countdown at 9..12)
+  ];
+  it('returns 0 when disabled or gap < 3s, and lights 1 -> 2 -> 3 notes across 3s lead-in', () => {
+    expect(countdownNotesAt(spaced, 1.5, false)).toBe(0);
+    expect(countdownNotesAt(spaced, 0.5, true)).toBe(0);
+    expect(countdownNotesAt(spaced, 1.2, true)).toBe(1);
+    expect(countdownNotesAt(spaced, 2.2, true)).toBe(2);
+    expect(countdownNotesAt(spaced, 3.2, true)).toBe(3);
+    expect(countdownNotesAt(spaced, 4.1, true)).toBe(0); // during lyric
+    expect(countdownNotesAt(spaced, 6.0, true)).toBe(0); // gap to l2 is only 2s
+    expect(countdownNotesAt(spaced, 9.5, true)).toBe(1);
+    expect(countdownNotesAt(spaced, 10.5, true)).toBe(2);
+    expect(countdownNotesAt(spaced, 11.5, true)).toBe(3);
+  });
+  it('draws exactly 3 musical notes when litNotes is 1..3 and skips when 0', () => {
+    const a = fakeCtx(); drawCountdownNotes(a.ctx, 0, 800, 400, DEFAULT_STYLE);
+    expect(a.calls.filter((c) => c.fn === 'fillText')).toHaveLength(0);
+    const b = fakeCtx(); drawCountdownNotes(b.ctx, 2, 800, 400, DEFAULT_STYLE);
+    expect(b.calls.filter((c) => c.fn === 'fillText').map((c) => c.args[0])).toEqual(['♪', '♪', '♪']);
   });
 });

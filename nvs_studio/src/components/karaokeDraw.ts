@@ -28,3 +28,45 @@ export function drawKaraoke(g: CanvasRenderingContext2D, lines: KLine[], idx: nu
   if (st.next && nx && st.effect !== 'type') { const s2 = fs * 0.6; g.font = `600 ${s2}px ${st.font}`; g.globalAlpha = alpha * 0.75; g.lineWidth = s2 / 7; const tx = nx.words.map((q) => q.text).join(nx.sep), yy = Math.min(h - s2, y + fs * 1.25); g.strokeText(tx, w / 2, yy, w * 0.9); g.fillStyle = st.unsung; g.fillText(tx, w / 2, yy, w * 0.9); }
   g.restore();
 }
+
+/** Compute three-note lead-in state (0 = hidden, 1..3 = lit notes) using the exact
+ * 3-second gap rule shared with local_studio/subtitles.py (`countdown_cues`).
+ */
+export function countdownNotesAt(lines: KLine[], t: number, enabled: boolean): number {
+  if (!enabled || !lines.length) return 0;
+  let precedingEnd = 0;
+  for (const line of lines) {
+    const start = lStart(line);
+    if (start - precedingEnd >= 3.0 - 1e-9 && t >= start - 3.0 && t < start) {
+      const remaining = Math.max(1, Math.min(3, Math.ceil(start - t)));
+      return 4 - remaining; // 1 -> 2 -> 3 lit notes as lyric approaches
+    }
+    precedingEnd = Math.max(precedingEnd, lEnd(line));
+  }
+  return 0;
+}
+
+/** Draw subtle three-note karaoke lead-in (`♪  ♪  ♪`) above the lyric baseline. */
+export function drawCountdownNotes(g: CanvasRenderingContext2D, litNotes: number, w: number, h: number, st: KStyle) {
+  if (litNotes < 1 || litNotes > 3) return;
+  const fs = (h * st.size) / 100;
+  const noteSize = Math.max(14, Math.round(fs * 0.58));
+  const y = Math.max(noteSize + 10, h * st.y - fs * 1.25);
+  const gap = noteSize * 1.35;
+  g.save();
+  g.font = `700 ${noteSize}px ${st.font}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = Math.max(2, noteSize / 7);
+  g.strokeStyle = st.outline;
+  for (let i = 0; i < 3; i++) {
+    const x = w / 2 + (i - 1) * gap;
+    const lit = i < litNotes;
+    g.globalAlpha = lit ? 1 : 0.45;
+    g.strokeText('♪', x, y);
+    g.fillStyle = lit ? st.fill : st.unsung;
+    g.fillText('♪', x, y);
+  }
+  g.restore();
+}

@@ -3,7 +3,7 @@ import { EFFECTS, FONTS, type Effect, type KStyle } from './karaokeDraw';
 
 const Row = ({ label, children }: { label: string; children: React.ReactNode }) => <label className="flex items-center gap-2 mb-2"><span className="w-20 text-mute shrink-0">{label}</span>{children}</label>;
 export default function KaraokeStylePanel() {
-  const { style, set } = useKaraoke(); const up = (p: Partial<KStyle>) => set({ style: { ...style, ...p } });
+  const { style, countdown, set } = useKaraoke(); const up = (p: Partial<KStyle>) => set({ style: { ...style, ...p } });
   return (
     <div className="mb-4 pb-3 border-b border-line">
       <h3 className="font-bold mb-3">Kiểu chữ Karaoke</h3>
@@ -15,6 +15,7 @@ export default function KaraokeStylePanel() {
       <Row label="Màu chưa hát"><input type="color" value={style.unsung} onChange={(e) => up({ unsung: e.target.value })} /></Row>
       <Row label="Viền"><input type="color" value={style.outline} onChange={(e) => up({ outline: e.target.value })} /></Row>
       <Row label="Câu kế tiếp"><input type="checkbox" checked={style.next} onChange={(e) => up({ next: e.target.checked })} /></Row>
+      <Row label="3 nốt vào lời"><input type="checkbox" checked={countdown} onChange={(e) => set({ countdown: e.target.checked })} title="Hiện 3 nốt nhạc ♪ ♪ ♪ trước câu hát có khoảng nghỉ ≥ 3 giây (cả preview và MP4)" /></Row>
     </div>
   );
 }

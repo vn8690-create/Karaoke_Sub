@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Play, Plus, Redo2, Save, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
+import { Download, Play, Plus, Redo2, Save, Sparkles, Trash2, Undo2, Upload, Wand2 } from 'lucide-react';
 import { useStudio } from '../store';
 import { useKaraoke } from '../karaokeStore';
 import { MOCK_TEXT } from '../adapters/mock';
@@ -7,6 +7,7 @@ import { BackendClient } from '../backend';
 import { edgeGet, lEnd, lStart, lText, overlayReferenceText, plainToLines, referenceRows, validateForBackend, wordFill, type KLine } from '../karaoke';
 import { parseAny, toASS, toLRC, toSRT } from '../formats';
 import { fmt } from './Preview';
+import SmartSyncDialog from './SmartSyncDialog';
 
 const BH = 48;
 const sec = (t: number) => t.toFixed(3) + ' s';
@@ -16,7 +17,7 @@ export default function KaraokeEditor() {
   const k = useKaraoke(), m = useStudio();
   const scroller = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null), list = useRef<HTMLDivElement>(null), file = useRef<HTMLInputElement>(null);
   const drag = useRef<{ id: string; idx: number } | null>(null), seeking = useRef(false), lastNudge = useRef(0);
-  const col = useRef<HTMLDivElement>(null); const [vw, setVw] = useState(800), [H, setH] = useState(170), [scroll, setScroll] = useState(0), [draft, setDraft] = useState<{ id: string; text: string } | null>(null), [add, setAdd] = useState('');
+  const col = useRef<HTMLDivElement>(null); const [vw, setVw] = useState(800), [H, setH] = useState(170), [scroll, setScroll] = useState(0), [draft, setDraft] = useState<{ id: string; text: string } | null>(null), [add, setAdd] = useState(''), [smartOpen, setSmartOpen] = useState(false);
   const off = k.offset, Z = k.zoom, B1 = H - 16, B0 = B1 - BH, mid = (20 + B0 - 6) / 2, amp = Math.max(10, (B0 - 26) / 2 - 2);
   const audio = useMemo(() => { const c = m.clips.find((x) => x.kind === 'audio' && x.src); const med = c && m.media.find((x) => x.url === c.src); return c && med?.hp ? { c, hp: med.hp } : null; }, [m.clips, m.media]);
   const audioEnd = m.clips.filter((c) => c.kind === 'audio').reduce((a, c) => Math.max(a, c.start + c.dur), 0);
@@ -142,6 +143,7 @@ export default function KaraokeEditor() {
         <span className="flex-1" />
         {k.source !== 'none' && <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${k.source === 'mock' ? 'bg-amber-600' : 'bg-cyan-700'}`}>{k.source === 'mock' ? 'MOCK: DỮ LIỆU GIẢ LẬP' : k.source === 'backend' ? 'BACKEND' : 'TỪ FILE'}{k.dirty ? ' • chưa lưu' : ''}</span>}
         {k.projectId && <button className={`${btn} pri`} onClick={() => void save()} title="Lưu lời lên backend local_studio (PUT /lyrics)"><Save size={13} />Lưu backend</button>}
+        {k.projectId && <button className={btn} onClick={() => setSmartOpen(true)} title="Smart Lyrics Sync: ghép TXT chuẩn vào mốc đã có (xanh/vàng/đỏ)"><Sparkles size={13} />Smart Sync</button>}
         {k.referenceDraft && <button className={btn} title="Dùng lời chuẩn TXT để căn lại từng từ bằng stable-ts" onClick={() => m.set({ wizard: true })}>TXT chuẩn → Căn lại</button>}
         <button className={btn} onClick={() => m.set({ wizard: true })}><Wand2 size={13} />Auto Karaoke</button>
       </div>
@@ -177,6 +179,7 @@ export default function KaraokeEditor() {
           </div>
         </div>
       </div>
+      <SmartSyncDialog open={smartOpen} onClose={() => setSmartOpen(false)} />
     </div>
   );
 }

@@ -258,15 +258,76 @@ def health():
     return {"ok": True, "app": APP_ID, "instance": os.environ.get("KARAOKE_INSTANCE_ID", "")}
 
 
+def _memory_mb() -> tuple[int | None, int | None]:
+    """Read real host RAM (total_mb, free_mb) using stdlib only (Windows & Linux)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MemStatus(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MemStatus()
+            stat.dwLength = ctypes.sizeof(_MemStatus)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                return int(stat.ullTotalPhys // (1024 * 1024)), int(stat.ullAvailPhys // (1024 * 1024))
+        except (OSError, AttributeError, ValueError):
+            return None, None
+    try:
+        meminfo = Path("/proc/meminfo").read_text(encoding="utf-8")
+        values = {}
+        for line in meminfo.splitlines():
+            parts = line.split(":")
+            if len(parts) == 2:
+                num = parts[1].strip().split()[0]
+                if num.isdigit():
+                    values[parts[0]] = int(num) // 1024
+        if "MemTotal" in values:
+            return values["MemTotal"], values.get("MemAvailable", values.get("MemFree"))
+    except OSError:
+        pass
+    return None, None
+
+
 @app.get("/api/system")
 def system_info():
-    info = {"ffmpeg": bool(shutil.which("ffmpeg")), "ffprobe": bool(shutil.which("ffprobe")),
-            "torch": False, "cuda": False, "gpu": None, "model_cache": str(Path(os.environ.get("KARAOKE_MODEL_DIR", Path(__file__).resolve().parents[1] / ".local-data" / "models")).resolve())}
+    ram_total_mb, ram_free_mb = _memory_mb()
+    info = {
+        "ffmpeg": bool(shutil.which("ffmpeg")),
+        "ffprobe": bool(shutil.which("ffprobe")),
+        "torch": False,
+        "cuda": False,
+        "gpu": None,
+        "vram_total_mb": None,
+        "vram_free_mb": None,
+        "ram_total_mb": ram_total_mb,
+        "ram_free_mb": ram_free_mb,
+        "cpu_threads": os.cpu_count() or 1,
+        "python_version": sys.version.split()[0],
+        "model_cache": str(Path(os.environ.get("KARAOKE_MODEL_DIR", Path(__file__).resolve().parents[1] / ".local-data" / "models")).resolve()),
+    }
     try:
         import torch
         info.update(torch=True, cuda=torch.cuda.is_available())
         if info["cuda"]:
             info["gpu"] = torch.cuda.get_device_name(0)
+            try:
+                free_b, total_b = torch.cuda.mem_get_info(0)
+                info["vram_total_mb"] = int(total_b // (1024 * 1024))
+                info["vram_free_mb"] = int(free_b // (1024 * 1024))
+            except (RuntimeError, AttributeError):
+                props = torch.cuda.get_device_properties(0)
+                info["vram_total_mb"] = int(props.total_memory // (1024 * 1024))
     except (ImportError, OSError):
         pass
     return info

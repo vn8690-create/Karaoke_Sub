@@ -41,6 +41,9 @@ KEY_EXTENSIONS = {
     "ass": {".ass"},
     "srt": {".srt"},
     "lrc": {".lrc"},
+    "reference": {".txt"},
+    "lyrics_before_txt": {".json"},
+    "smart_sync_backup": {".json"},
 }
 
 # A backup should not retain external filesystem locations or private settings.

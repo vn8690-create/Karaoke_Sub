@@ -52,6 +52,18 @@ export default function Wizard() {
     } catch (e) { setUploadError((e as Error).message); }
     finally { setUploading(false); }
   };
+  const restoreBackupZip = async (archive?: File) => {
+    if (!archive || uploading) return;
+    setUploading(true); setUploadError('');
+    ctl.current = new AbortController();
+    try {
+      const restored = await client.importBackup(archive, ctl.current.signal);
+      setProjects(await client.projects()); setPid(restored.id);
+      m.notify('Đã khôi phục dự án từ ZIP: ' + (restored.title || restored.id));
+    } catch (e) {
+      setUploadError((e as Error).name === 'AbortError' ? 'Đã hủy khôi phục ZIP.' : (e as Error).message);
+    } finally { setUploading(false); ctl.current = null; }
+  };
   const openExisting = async () => {
     if (!pid) return;
     setUploadError(''); setUploading(true);
@@ -98,6 +110,10 @@ export default function Wizard() {
               <div className="flex flex-wrap gap-2">
                 <button className="btn pri" disabled={!uploadFile || uploading} onClick={() => void createProject()}>{uploading ? 'Đang xử lý…' : 'Tạo dự án từ file nhạc'}</button>
                 <button className="btn" disabled={!pid || uploading} onClick={() => void openExisting()}>Mở Editor không chạy AI</button>
+                <label className={`btn cursor-pointer ${uploading ? 'opacity-50 pointer-events-none' : ''}`}>
+                  Khôi phục ZIP dự án
+                  <input type="file" accept=".zip,application/zip" hidden disabled={uploading} onChange={(e) => { void restoreBackupZip(e.target.files?.[0]); e.target.value = ''; }} />
+                </label>
               </div>
               {uploadError && <div role="alert" className="text-pink-300 text-xs">{uploadError}</div>}
               <p className="text-mute text-[11px]">Dùng Local Studio thật trên máy này. Cần FFmpeg và backend Windows đang chạy.</p>

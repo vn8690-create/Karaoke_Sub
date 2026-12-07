@@ -4,7 +4,7 @@ import { useStudio, type Clip } from '../store';
 import { syncAudio } from '../media';
 import { useKaraoke } from '../karaokeStore';
 import { lEnd, lineAt } from '../karaoke';
-import { drawKaraoke } from './karaokeDraw';
+import { countdownNotesAt, drawCountdownNotes, drawKaraoke } from './karaokeDraw';
 
 const SIZES: Record<string, [number, number]> = { '16:9': [960, 540], '9:16': [304, 540], '1:1': [540, 540], '4:3': [720, 540] };
 const cache = new Map<string, HTMLImageElement>();
@@ -28,7 +28,12 @@ export default function Preview() {
       else { ctx.fillStyle = '#9aa0c8'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Video: xem trước khung hình chưa hỗ trợ ở bản này', w / 2, h / 2); }
     }
     const lyrHidden = !!s.tracks.find((t) => t.id === 'LYR')?.hide;
-    if (!lyrHidden && kl.lines.length) drawKaraoke(ctx, kl.lines, lineAt(kl.lines, s.playhead - kl.offset), s.playhead - kl.offset, w, h, kl.style);
+    if (!lyrHidden && kl.lines.length) {
+      const kt = s.playhead - kl.offset;
+      const litNotes = countdownNotesAt(kl.lines, kt, kl.countdown);
+      if (litNotes > 0) drawCountdownNotes(ctx, litNotes, w, h, kl.style);
+      drawKaraoke(ctx, kl.lines, lineAt(kl.lines, kt), kt, w, h, kl.style);
+    }
     const L = kl.lines.length ? undefined : s.clips.find((c) => c.kind === 'lyrics' && c.text && live(c));
     if (L?.text) {
       const p = (s.playhead - L.start) / L.dur, fs = h * .07 * L.scale; ctx.font = `700 ${fs}px "Segoe UI","Yu Gothic UI",sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -38,7 +43,7 @@ export default function Preview() {
     ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1;
     if (s.grid) for (let i = 1; i < 3; i++) { ctx.beginPath(); ctx.moveTo(w * i / 3, 0); ctx.lineTo(w * i / 3, h); ctx.moveTo(0, h * i / 3); ctx.lineTo(w, h * i / 3); ctx.stroke(); }
     if (s.safe) { ctx.setLineDash([6, 4]); ctx.strokeRect(w * .05, h * .05, w * .9, h * .9); ctx.setLineDash([]); }
-  }, [s.playhead, s.clips, s.tracks, s.media, s.aspect, s.grid, s.safe, tick, w, h, kl.lines, kl.offset, kl.style]);
+  }, [s.playhead, s.clips, s.tracks, s.media, s.aspect, s.grid, s.safe, tick, w, h, kl.lines, kl.offset, kl.style, kl.countdown]);
   useEffect(() => { const el = wrap.current; if (!el) return; const f = () => setAvail({ w: Math.max(60, el.clientWidth - 24), h: Math.max(60, el.clientHeight - 24) }); const ro = new ResizeObserver(f); ro.observe(el); f(); return () => ro.disconnect(); }, []);
   const sc = Math.max(0.05, Math.min(avail.w / w, avail.h / h));
   useEffect(() => {

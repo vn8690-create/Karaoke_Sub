@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Loader2, X } from 'lucide-react';
+import { Download, Loader2, Upload, X } from 'lucide-react';
 import { BackendClient, type BackendProject, type RenderOptions, type SubtitleOptions } from '../backend';
 import { useKaraoke } from '../karaokeStore';
 import { useStudio } from '../store';
@@ -32,7 +32,23 @@ export default function RenderDialog() {
     text_color: karaoke.style.unsung, highlight_color: karaoke.style.fill,
     position: karaoke.style.y <= 0.38 ? 'top' : karaoke.style.y < 0.63 ? 'center' : 'bottom',
     margin_percent: 9,
+    countdown: karaoke.countdown,
   });
+
+  const restoreZip = async (file?: File) => {
+    if (!file || busy) return;
+    setError(''); setCompleted(false); setBusy(true); setMessage('Đang khôi phục dự án từ file ZIP…');
+    control.current = new AbortController();
+    try {
+      const restored = await client.importBackup(file, control.current.signal);
+      setProject(restored);
+      karaoke.load(client.linesOf(restored), 'backend', { projectId: restored.id, duration: restored.duration, title: restored.title });
+      setMessage(`Đã khôi phục dự án "${restored.title || restored.id}" từ ZIP.`);
+      studio.notify('Đã khôi phục dự án ZIP trên backend.');
+    } catch (e) {
+      setError((e as Error).name === 'AbortError' ? 'Đã hủy khôi phục ZIP.' : (e as Error).message);
+    } finally { setBusy(false); control.current = null; }
+  };
 
   const check = () => {
     if (!pid) throw new Error('Chưa có dự án backend. Mở Auto Karaoke → Backend để tạo hoặc chọn bài hát trước.');
@@ -96,9 +112,13 @@ export default function RenderDialog() {
         <div className="flex items-center justify-between"><h2 className="font-bold text-lg">Xuất Karaoke bằng FFmpeg thật</h2><button className="btn" onClick={close} disabled={busy} title="Đóng"><X size={15}/></button></div>
         {!pid && <p role="alert" className="text-amber-400">Chưa mở dự án backend. Nhấn Auto Karaoke, chọn Backend local_studio và tạo/mở dự án trước.</p>}
         {pid && <p className="text-xs text-mute">Dự án: {project?.title || karaoke.title || pid} · {project?.duration?.toFixed(1) || '?'} giây · {project?.status || 'đang kiểm tra'}</p>}
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-3 items-end">
           <label className="flex flex-col gap-1 text-xs">Độ phân giải<select className="bg-ink border border-line rounded p-2" disabled={busy} value={resolution} onChange={(e) => setResolution(e.target.value as '720p' | '1080p')}><option value="720p">1280×720</option><option value="1080p">1920×1080</option></select></label>
           <label className="flex flex-col gap-1 text-xs">Âm thanh<select className="bg-ink border border-line rounded p-2" disabled={busy} value={mode} onChange={(e) => setMode(e.target.value as RenderOptions['audio_mode'])}><option value="original">Nhạc gốc</option><option value="instrumental" disabled={!project?.files.instrumental}>Nhạc beat đã tách</option><option value="silent">Không tiếng</option></select></label>
+          <label className="flex items-center gap-2 text-xs pb-2 cursor-pointer">
+            <input type="checkbox" disabled={busy} checked={karaoke.countdown} onChange={(e) => karaoke.set({ countdown: e.target.checked })} />
+            3 nốt nhạc vào lời (♪ ♪ ♪)
+          </label>
         </div>
         <p className="text-xs text-mute">Backend hiện xuất chữ Karaoke tô quét theo từng từ (ASS). Các hiệu ứng phóng to, nhún và glow trên canvas chưa được kết xuất vào MP4.</p>
         <div className="h-2 rounded bg-ink"><div className="h-2 rounded bg-gradient-to-r from-vio to-mag" style={{width: String(progress) + '%'}} /></div>
@@ -108,12 +128,17 @@ export default function RenderDialog() {
           <button className="btn pri" disabled={busy || !pid} onClick={() => void render()}>Xuất MP4</button>
           <button className="btn" disabled={busy || !pid} onClick={() => void subtitles()}>Tạo LRC / SRT / ASS</button>
           {rendering && <button className="btn" onClick={() => void cancel()}>Hủy render</button>}
+          {busy && !rendering && <button className="btn" onClick={() => control.current?.abort()}>Hủy</button>}
           {completed && project?.files.video && <a className="btn pri" href={url(project.files.video)} download><Download size={14}/> Tải MP4</a>}
         </div>
-        {!!project && <div className="flex flex-wrap gap-2 text-xs">
-          {(['ass', 'srt', 'lrc'] as const).map((kind) => project.files[kind] && <a key={kind} className="btn" href={url(project.files[kind])} download>Tải {kind.toUpperCase()}</a>)}
-          <a className="btn" href={client.backupUrl(project.id)} download>Tải ZIP dự án</a>
-        </div>}
+        <div className="flex flex-wrap gap-2 text-xs">
+          {!!project && (['ass', 'srt', 'lrc'] as const).map((kind) => project.files[kind] && <a key={kind} className="btn" href={url(project.files[kind])} download>Tải {kind.toUpperCase()}</a>)}
+          {!!project && <a className="btn" href={client.backupUrl(project.id)} download>Tải ZIP dự án</a>}
+          <label className={`btn cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+            <Upload size={13} /> Khôi phục ZIP dự án
+            <input type="file" accept=".zip,application/zip" hidden disabled={busy} onChange={(e) => { void restoreZip(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+        </div>
       </section>
     </div>
   );

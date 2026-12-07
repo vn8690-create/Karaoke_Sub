@@ -1,13 +1,11 @@
-import { useRef, useState } from 'react';
-import { Cpu, Download, FilePlus, FolderOpen, Redo2, Save, Settings, Undo2, Wand2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Cpu, Download, FilePlus, FolderOpen, Redo2, RefreshCw, Save, Settings, Undo2, Wand2 } from 'lucide-react';
 import { useStudio } from '../store';
 import { t } from '../i18n';
 import { useKaraoke } from '../karaokeStore';
+import { BackendClient, type BackendSystemInfo } from '../backend';
 import { deserializeProject, serializeProject } from '../project';
 
-function gpuName() {
-  try { const g = document.createElement('canvas').getContext('webgl'); const e = g?.getExtension('WEBGL_debug_renderer_info'); return e && g ? String(g.getParameter(e.UNMASKED_RENDERER_WEBGL)) : 'không rõ'; } catch { return 'không rõ'; }
-}
 export function saveProject() {
   const s = useStudio.getState();
   const k = useKaraoke.getState();
@@ -25,9 +23,33 @@ export function saveProject() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' })); a.download = 'du-an.nvs.json'; a.click();
   s.notify('Đã lưu dự án .nvs.json (gồm timeline và toàn bộ lời Karaoke).');
 }
+function formatTelemetry(info: BackendSystemInfo): string {
+  const gpuPart = info.cuda && info.gpu
+    ? `${info.gpu}${info.vram_total_mb ? ` (${info.vram_free_mb ?? '?'} / ${info.vram_total_mb} MB VRAM)` : ''}`
+    : info.torch ? 'CPU (chưa bật CUDA)' : 'Chưa cài AI';
+  const ramPart = info.ram_total_mb
+    ? ` · RAM ${info.ram_free_mb !== null && info.ram_free_mb !== undefined ? (info.ram_free_mb / 1024).toFixed(1) : '?'}/${(info.ram_total_mb / 1024).toFixed(1)} GB`
+    : '';
+  const cpuPart = info.cpu_threads ? ` · ${info.cpu_threads} luồng` : '';
+  const ffPart = info.ffmpeg && info.ffprobe ? '' : ' · THIẾU FFmpeg';
+  return `${gpuPart}${ramPart}${cpuPart}${ffPart}`;
+}
 export default function TopBar() {
-  const s = useStudio(); const open = useRef<HTMLInputElement>(null); const [gpu] = useState(gpuName);
-  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  const s = useStudio(); const open = useRef<HTMLInputElement>(null);
+  const client = useMemo(() => new BackendClient(), []);
+  const [sysState, setSysState] = useState<'loading' | 'ok' | 'error'>('loading');
+  const [sysInfo, setSysInfo] = useState<BackendSystemInfo | null>(null);
+  const [sysError, setSysError] = useState('');
+  const refreshSystem = useCallback(async () => {
+    setSysState('loading'); setSysError('');
+    try {
+      const info = await client.system();
+      setSysInfo(info); setSysState('ok');
+    } catch (e) {
+      setSysInfo(null); setSysState('error'); setSysError((e as Error).message);
+    }
+  }, [client]);
+  useEffect(() => { void refreshSystem(); }, [refreshSystem]);
   const nope = (what: string) => s.notify(`${what}: ${t('unsupported')}`);
   const onOpen = async (f?: File) => {
     if (!f) return;
@@ -56,7 +78,13 @@ export default function TopBar() {
       <span className="w-px h-6 bg-line mx-1" />
       <button className="btn" title="Auto Karaoke Wizard (engine MOCK hoặc backend local_studio)" onClick={() => s.set({ wizard: true })}><Wand2 size={15} />{t('tb.auto')}</button>
       <div className="flex-1" />
-      <div className="flex items-center gap-1 text-mute text-[11px]" title="Thông tin do trình duyệt báo cáo. Chưa đo VRAM/RAM thật (cần backend)."><Cpu size={14} />GPU: {gpu.slice(0, 38)} · {navigator.hardwareConcurrency} luồng CPU{mem ? ` · ≥${mem} GB RAM` : ''}</div>
+      <div className="flex items-center gap-1.5 text-[11px]" title={sysInfo ? `Backend Python ${sysInfo.python_version ?? ''} · Cache: ${sysInfo.model_cache ?? ''}` : (sysError || 'Đang truy vấn /api/system từ backend local_studio')}>
+        <Cpu size={14} className={sysState === 'ok' ? 'text-cy' : sysState === 'error' ? 'text-amber-400' : 'text-mute'} />
+        <span className={sysState === 'error' ? 'text-amber-300' : 'text-mute'}>
+          {sysState === 'loading' ? 'Đang kiểm tra hệ thống…' : sysState === 'ok' && sysInfo ? formatTelemetry(sysInfo) : 'Backend chưa kết nối (chạy windows\\start.bat)'}
+        </span>
+        <button className="btn !p-1" title="Cập nhật thông số phần cứng từ backend (/api/system)" disabled={sysState === 'loading'} onClick={() => void refreshSystem()}><RefreshCw size={12} className={sysState === 'loading' ? 'animate-spin' : ''} /></button>
+      </div>
       <button className="btn" title="Xuất MP4, phụ đề và backup qua local_studio" onClick={() => s.set({ renderDialog: true })}><Download size={15} />{t('tb.export')}</button>
       <button className="btn" title="Cài đặt" onClick={() => nope('Cài đặt')}><Settings size={15} /></button>
     </header>

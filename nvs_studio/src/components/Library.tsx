@@ -4,9 +4,10 @@ import { defaultTrack, useStudio, type Media } from '../store';
 import { useKaraoke } from '../karaokeStore';
 import { importFiles } from '../media';
 import { t } from '../i18n';
+import BackgroundLibrary from './BackgroundLibrary';
 
-type Tab = 'media' | 'audio' | 'text' | 'fx' | 'tpl';
-const TABS: [Tab, 'lib.media' | 'lib.audio' | 'lib.text' | 'lib.fx' | 'lib.tpl'][] = [['media', 'lib.media'], ['audio', 'lib.audio'], ['text', 'lib.text'], ['fx', 'lib.fx'], ['tpl', 'lib.tpl']];
+type Tab = 'media' | 'audio' | 'bg' | 'text' | 'fx' | 'tpl';
+const TABS: [Tab, 'lib.media' | 'lib.audio' | 'lib.bg' | 'lib.text' | 'lib.fx' | 'lib.tpl'][] = [['media', 'lib.media'], ['audio', 'lib.audio'], ['bg', 'lib.bg'], ['text', 'lib.text'], ['fx', 'lib.fx'], ['tpl', 'lib.tpl']];
 const Icon = ({ k }: { k: Media['kind'] }) => (k === 'audio' ? <Music2 size={16} /> : k === 'video' ? <Film size={16} /> : <ImageIcon size={16} />);
 
 export default function Library() {
@@ -28,6 +29,7 @@ export default function Library() {
             <div className="min-w-0 flex-1"><div className="truncate">{m.name}</div><div className="text-mute text-[11px]">{m.kind} · {m.dur.toFixed(1)}s</div></div>
             <button className="btn !p-1" title="Thêm vào timeline tại playhead" onClick={() => add(m)}><Plus size={14} /></button></div>))}
         </div></div>)}
+      {tab === 'bg' && <BackgroundLibrary />}
       {tab === 'text' && (<div className="p-2 flex flex-col gap-2">
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Nhập một dòng lời (Việt / 日本語)" className="bg-ink border border-line rounded-lg px-2 py-1.5" />
         <button className="btn pri justify-center" disabled={!text.trim()} onClick={() => {

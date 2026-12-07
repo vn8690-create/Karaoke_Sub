@@ -175,6 +175,19 @@ class PortableBackupTests(unittest.TestCase):
         studio.save(self.folder, self.project)
         self.assertEqual(self.client.get(f"/api/projects/{self.project_id}/backup").status_code, 409)
 
+    def test_project_with_reference_and_smart_sync_backup_round_trips(self):
+        (self.folder / "lyrics-reference.txt").write_text("Xin chào\n", encoding="utf-8")
+        (self.folder / "lyrics-before-smart-sync.json").write_text('{"segments":[]}', encoding="utf-8")
+        self.project["files"]["reference"] = "lyrics-reference.txt"
+        self.project["files"]["smart_sync_backup"] = "lyrics-before-smart-sync.json"
+        studio.save(self.folder, self.project)
+        archive = self.backup()
+        restored = self.import_zip(archive)
+        self.assertEqual(restored.status_code, 201, restored.text)
+        body = restored.json()
+        self.assertEqual(body["files"]["reference"], "lyrics-reference.txt")
+        self.assertEqual(body["files"]["smart_sync_backup"], "lyrics-before-smart-sync.json")
+
 
 if __name__ == "__main__":
     unittest.main()

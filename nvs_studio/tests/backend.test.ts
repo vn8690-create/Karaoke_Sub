@@ -9,6 +9,7 @@ import type { JobProgress } from '../src/contracts';
 // Máy chủ giả mô phỏng đúng hình dạng API local_studio (xem local_studio/app.py): không phải backend thật.
 let srv: http.Server, base = '', polls = 0, mode: 'ok' | 'fail' = 'ok';
 let lastSeparate: boolean | undefined;
+let lastCountdown: boolean | undefined;
 const proj = { id: 'p1', title: 'Bài thử', status: 'ready', progress: 100, message: '', error: null as string | null, duration: 20, files: { audio: 'audio.mp3' } as Record<string, string>, segments: [] as unknown[] };
 const body = (req: http.IncomingMessage) => new Promise<string>((res) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => res(d)); });
 beforeAll(async () => {
@@ -16,6 +17,21 @@ beforeAll(async () => {
     const send = (code: number, o: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
     const url = req.url ?? '';
     if (url === '/api/health') return send(200, { ok: true });
+    if (url === '/api/system') return send(200, { ffmpeg: true, ffprobe: true, torch: true, cuda: true, gpu: 'GTX 1050 Ti', vram_total_mb: 4096, vram_free_mb: 3500, ram_total_mb: 32768, ram_free_mb: 18000, cpu_threads: 8, python_version: '3.11.9' });
+    if (url === '/api/projects/import-backup' && req.method === 'POST') {
+      const form = await body(req);
+      if (!req.headers['content-type']?.includes('multipart/form-data') || !form.includes('name="backup"')) return send(400, { detail: 'ZIP backup required' });
+      return send(201, { ...proj, id: 'p2', title: 'Khôi phục ZIP' });
+    }
+    if (url === '/api/backgrounds/providers' && req.method === 'GET') return send(200, { providers: [{ id: 'commons', name: 'Wikimedia Commons', configured: true, requires_key: false }, { id: 'pexels', name: 'Pexels', configured: false, requires_key: true }] });
+    if (url === '/api/backgrounds/settings' && req.method === 'PUT') return send(200, { providers: [{ id: 'commons', name: 'Wikimedia Commons', configured: true, requires_key: false }, { id: 'pexels', name: 'Pexels', configured: true, requires_key: true }] });
+    if (url === '/api/backgrounds/local/scan' && req.method === 'POST') return send(200, { assets: [{ id: 'a1', provider: 'local', title: 'clip.mp4', preview_url: '/api/backgrounds/preview/a1' }] });
+    if (url === '/api/backgrounds/search' && req.method === 'POST') return send(200, { assets: [{ id: 'a2', provider: 'commons', title: 'Sunset', license: 'CC-BY' }] });
+    if (url === '/api/projects/p1/background' && req.method === 'POST') { polls = 0; proj.status = 'processing'; return send(202, proj); }
+    if (url === '/api/projects/p1/reference' && req.method === 'PUT') return send(200, { ...proj, reference_lyrics: { text: 'Xin chào bạn', raw_text: 'Xin chào bạn', lines: ['Xin chào bạn'] } });
+    if (url === '/api/projects/p1/smart-sync/preview' && req.method === 'POST') return send(200, { revision: 'a'.repeat(64), project_id: 'p1', counts: { safe: 1, review: 0, blocked: 0, same: 0 }, items: [{ id: 'line-0', old_index: 0, reference_index: 0, start: 1, end: 4, old_text: 'Xin chao ban', new_text: 'Xin chào bạn', status: 'safe', score: 95, reason: 'Giữ nguyên toàn bộ mốc từng từ.' }] });
+    if (url === '/api/projects/p1/smart-sync/apply' && req.method === 'POST') return send(200, { ...proj, smart_sync: { can_undo: true, changed_lines: 1 } });
+    if (url === '/api/projects/p1/smart-sync/undo' && req.method === 'POST') return send(200, { ...proj, smart_sync: undefined });
     if (url === '/api/projects' && req.method === 'POST') {
       const form = await body(req);
       if (!req.headers['content-type']?.includes('multipart/form-data') || !form.includes('name="source"') || !form.includes('name="title"')) return send(400, { detail: 'Multipart upload required' });
@@ -29,10 +45,12 @@ beforeAll(async () => {
     if (req.method === 'POST' && url === '/api/projects/p1/render') {
       const opts = JSON.parse(await body(req));
       if (opts.audio_mode !== 'original') return send(400, { detail: 'Test requires original audio' });
+      lastCountdown = opts.countdown;
       proj.files.video = 'karaoke.mp4'; proj.status = 'processing'; proj.progress = 15; polls = 0;
       return send(202, proj);
     }
     if (req.method === 'POST' && url === '/api/projects/p1/subtitles') {
+      const opts = JSON.parse(await body(req)); lastCountdown = opts.countdown;
       proj.files.srt = 'lyrics.srt'; proj.files.ass = 'lyrics.ass'; proj.files.lrc = 'lyrics.lrc'; return send(200, proj);
     }
     if (req.method === 'POST' && url === '/api/projects/p1/render/cancel') return send(200, { status: 'cancelling', message: 'OK' });
@@ -101,5 +119,34 @@ describe('BackendClient + BackendAIAdapter (máy chủ giả)', () => {
     const ctl = new AbortController(); proj.status = 'processing'; polls = -1000; ctl.abort();
     await expect(new BackendClient(base).wait('p1', () => undefined, ctl.signal, 1)).rejects.toMatchObject({ name: 'AbortError' }); proj.status = 'ready';
     const err = await new BackendClient('http://127.0.0.1:1').health().catch((e) => e); expect(err).toBeInstanceOf(BackendError); expect(err.message).toMatch(/start\.bat/);
+  });
+  it('hỗ trợ system telemetry, Smart Sync, Background Library, countdown và khôi phục ZIP backup', async () => {
+    const c = new BackendClient(base);
+    const sys = await c.system();
+    expect(sys.cuda).toBe(true); expect(sys.vram_total_mb).toBe(4096); expect(sys.cpu_threads).toBe(8);
+
+    await c.saveReference('p1', 'Xin chào bạn');
+    const preview = await c.smartSyncPreview('p1');
+    expect(preview.counts.safe).toBe(1);
+    const applied = await c.smartSyncApply('p1', preview.revision, ['line-0']);
+    expect(applied.smart_sync?.can_undo).toBe(true);
+    const undone = await c.smartSyncUndo('p1');
+    expect(undone.smart_sync).toBeUndefined();
+
+    const provs = await c.backgroundProviders();
+    expect(provs.providers[0].id).toBe('commons');
+    const updatedProvs = await c.saveBackgroundSettings('secret-test-key');
+    expect(updatedProvs.providers.find((p) => p.id === 'pexels')?.configured).toBe(true);
+    expect((await c.scanLocalBackgrounds('D:\\videos', false)).assets).toHaveLength(1);
+    expect((await c.searchOnlineBackgrounds('sunset', 'commons', 6)).assets[0].license).toBe('CC-BY');
+    await c.applyBackground('p1', { mode: 'selected', asset_id: 'a2' });
+    await c.wait('p1', () => undefined, undefined, 1);
+
+    await c.subtitles('p1', { resolution: '720p', font_size: 54, countdown: true });
+    expect(lastCountdown).toBe(true);
+
+    const zip = new File([new Uint8Array([80, 75, 3, 4])], 'backup.zip', { type: 'application/zip' });
+    const restored = await c.importBackup(zip);
+    expect(restored.id).toBe('p2');
   });
 });
